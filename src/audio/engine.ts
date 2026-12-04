@@ -1,0 +1,1291 @@
+import type { VisualizerTelemetry } from '../types';
+
+type NoiseType = 'white' | 'pink' | 'brown';
+
+interface TrackChannel {
+  active: boolean;
+  volume: number;
+  pan: number;
+  gainNode: GainNode;
+  panNode: StereoPannerNode | null;
+  stopFn: () => void;
+}
+
+interface NoiseBank {
+  white: AudioBuffer;
+  pink: AudioBuffer;
+  brown: AudioBuffer;
+}
+
+/**
+ * 角落留声机 · 纯 Web Audio API 程序化声景合成与空间混音引擎 (v2.0 TypeScript)
+ * - 10 组零外部文件依赖的程序化声景（保留原 8 组 + 新增林间晨风鸟鸣、旧书店黑胶底噪）
+ * - 每轨独立音量推子 + 立体声声像定位 (L/R Pan)
+ * - 主总线柔和动态压缩器 + 空间暖度低通滤镜 (Warmth EQ) + 实时频谱/示波分析
+ * - 支持 IndexedDB Blob 与 DataURL 自定义录音无缝循环
+ */
+export class SoundscapeAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterBus: GainNode | null = null;
+  private warmthFilter: BiquadFilterNode | null = null;
+  private masterGain: GainNode | null = null;
+  private muteGain: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
+  private analyser: AnalyserNode | null = null;
+
+  private noiseBuffers: NoiseBank | null = null;
+  private tracks = new Map<string, TrackChannel>();
+  private customBuffers = new Map<string, AudioBuffer>();
+  private customSources = new Map<string, Blob | string>();
+
+  private masterVolume = 0.8;
+  private warmthAmount = 0; // 0 (明亮通透 18kHz) .. 1 (温暖助眠 1.6kHz)
+  private isMuted = false;
+  private timeDomainBuffer: Uint8Array<ArrayBuffer> | null = null;
+  private frequencyBuffer: Uint8Array<ArrayBuffer> | null = null;
+
+  async ensureContext(): Promise<AudioContext> {
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) {
+        throw new Error('当前浏览器不支持 Web Audio API，请更换现代浏览器体验');
+      }
+      this.ctx = new AudioCtx();
+
+      this.masterBus = this.ctx.createGain();
+      this.masterBus.gain.value = 1.0;
+
+      this.warmthFilter = this.ctx.createBiquadFilter();
+      this.warmthFilter.type = 'lowpass';
+      this.warmthFilter.frequency.value = this._warmthToHz(this.warmthAmount);
+      this.warmthFilter.Q.value = 0.65;
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.masterVolume;
+
+      this.muteGain = this.ctx.createGain();
+      this.muteGain.gain.value = this.isMuted ? 0.0 : 1.0;
+
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -14;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 3.5;
+      this.compressor.attack.value = 0.008;
+      this.compressor.release.value = 0.22;
+
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 2048;
+      this.analyser.smoothingTimeConstant = 0.82;
+
+      this.masterBus.connect(this.warmthFilter);
+      this.warmthFilter.connect(this.masterGain);
+      this.masterGain.connect(this.muteGain);
+      this.muteGain.connect(this.compressor);
+      this.compressor.connect(this.analyser);
+      this.analyser.connect(this.ctx.destination);
+
+      this.timeDomainBuffer = new Uint8Array(new ArrayBuffer(this.analyser.fftSize));
+      this.frequencyBuffer = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+      this.noiseBuffers = this._createNoiseBuffers(this.ctx);
+    }
+
+    if (this.ctx.state === 'suspended') {
+      await this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  private _warmthToHz(amount: number): number {
+    const clamped = Math.max(0, Math.min(1, amount));
+    // 对数曲线映射：0 -> 18000Hz，1 -> 1500Hz
+    return Math.round(18000 * Math.pow(1500 / 18000, clamped));
+  }
+
+  private _createNoiseBuffers(ctx: AudioContext): NoiseBank {
+    const sampleRate = ctx.sampleRate;
+    const duration = 5;
+    const length = sampleRate * duration;
+    const fadeSamples = Math.floor(sampleRate * 0.15);
+
+    const makeBuffer = (gen: (data: Float32Array, len: number) => void): AudioBuffer => {
+      const buffer = ctx.createBuffer(2, length, sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const data = buffer.getChannelData(ch);
+        gen(data, length);
+        for (let i = 0; i < fadeSamples; i++) {
+          const t = i / fadeSamples;
+          const endIdx = length - fadeSamples + i;
+          data[endIdx] = data[endIdx] * (1 - t) + data[i] * t;
+        }
+      }
+      return buffer;
+    };
+
+    const white = makeBuffer((data, len) => {
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    });
+
+    const pink = makeBuffer((data, len) => {
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        const out = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+        b6 = w * 0.115926;
+        data[i] = Math.max(-1, Math.min(1, out));
+      }
+    });
+
+    const brown = makeBuffer((data, len) => {
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        const w = Math.random() * 2 - 1;
+        last = (last + 0.02 * w) / 1.02;
+        data[i] = Math.max(-1, Math.min(1, last * 3.2));
+      }
+    });
+
+    return { white, pink, brown };
+  }
+
+  private _loopNoise(type: NoiseType, playbackRate = 1.0): AudioBufferSourceNode {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffers![type];
+    src.loop = true;
+    src.playbackRate.value = playbackRate;
+    return src;
+  }
+
+  private _createPanner(initialPan = 0): StereoPannerNode | null {
+    if (!this.ctx || typeof this.ctx.createStereoPanner !== 'function') return null;
+    const p = this.ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, initialPan));
+    return p;
+  }
+
+  registerCustomAudio(trackId: string, source: Blob | string): void {
+    this.customSources.set(trackId, source);
+    this.customBuffers.delete(trackId);
+  }
+
+  removeCustomTrack(trackId: string): void {
+    this.stopTrack(trackId);
+    this.customSources.delete(trackId);
+    this.customBuffers.delete(trackId);
+  }
+
+  private async _getCustomBuffer(trackId: string): Promise<AudioBuffer> {
+    const cached = this.customBuffers.get(trackId);
+    if (cached) return cached;
+
+    const source = this.customSources.get(trackId);
+    if (!source) {
+      throw new Error(`找不到自定义音频资源：${trackId}`);
+    }
+    const ctx = await this.ensureContext();
+    let arrBuf: ArrayBuffer;
+    if (source instanceof Blob) {
+      arrBuf = await source.arrayBuffer();
+    } else {
+      const res = await fetch(source);
+      arrBuf = await res.arrayBuffer();
+    }
+    const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+    this.customBuffers.set(trackId, decoded);
+    return decoded;
+  }
+
+  async setTrackState(trackId: string, active: boolean, volume = 0.6, pan = 0): Promise<void> {
+    const clampedVol = Math.max(0, Math.min(1, Number(volume) || 0));
+    const clampedPan = Math.max(-1, Math.min(1, Number(pan) || 0));
+
+    if (!active || clampedVol <= 0.001) {
+      this.stopTrack(trackId);
+      return;
+    }
+
+    const ctx = await this.ensureContext();
+    if (this.masterGain && this.masterGain.gain.value < 0.005 && this.masterVolume > 0) {
+      this.masterGain.gain.cancelScheduledValues(ctx.currentTime);
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, ctx.currentTime, 0.12);
+    }
+
+    const existing = this.tracks.get(trackId);
+    if (existing && existing.active) {
+      existing.volume = clampedVol;
+      existing.pan = clampedPan;
+      existing.gainNode.gain.setTargetAtTime(clampedVol, ctx.currentTime, 0.08);
+      if (existing.panNode) {
+        existing.panNode.pan.setTargetAtTime(clampedPan, ctx.currentTime, 0.08);
+      }
+      return;
+    }
+
+    const trackGain = ctx.createGain();
+    trackGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    const trackPan = this._createPanner(clampedPan);
+    if (trackPan) {
+      trackGain.connect(trackPan);
+      trackPan.connect(this.masterBus!);
+    } else {
+      trackGain.connect(this.masterBus!);
+    }
+
+    let stopFn: (() => void) | null = null;
+    if (this.customSources.has(trackId)) {
+      stopFn = await this._buildCustomTrack(trackId, trackGain);
+    } else {
+      stopFn = this._buildProceduralTrack(trackId, trackGain);
+    }
+
+    if (!stopFn) {
+      trackGain.disconnect();
+      trackPan?.disconnect();
+      return;
+    }
+
+    trackGain.gain.setTargetAtTime(clampedVol, ctx.currentTime, 0.24);
+    this.tracks.set(trackId, {
+      active: true,
+      volume: clampedVol,
+      pan: clampedPan,
+      gainNode: trackGain,
+      panNode: trackPan,
+      stopFn,
+    });
+  }
+
+  setTrackPan(trackId: string, pan: number): void {
+    const entry = this.tracks.get(trackId);
+    if (!entry || !this.ctx) return;
+    const clamped = Math.max(-1, Math.min(1, pan));
+    entry.pan = clamped;
+    if (entry.panNode) {
+      entry.panNode.pan.setTargetAtTime(clamped, this.ctx.currentTime, 0.06);
+    }
+  }
+
+  stopTrack(trackId: string): void {
+    const entry = this.tracks.get(trackId);
+    if (!entry) return;
+    this.tracks.delete(trackId);
+    const { gainNode, panNode, stopFn } = entry;
+
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      try {
+        gainNode.gain.cancelScheduledValues(now);
+        gainNode.gain.setTargetAtTime(0.0001, now, 0.11);
+      } catch {
+        // ignore teardown errors
+      }
+      window.setTimeout(() => {
+        try {
+          stopFn();
+        } catch {
+          // safe cleanup
+        }
+        try {
+          gainNode.disconnect();
+          panNode?.disconnect();
+        } catch {
+          // safe cleanup
+        }
+      }, 380);
+    } else {
+      stopFn();
+    }
+  }
+
+  stopAll(): void {
+    for (const id of Array.from(this.tracks.keys())) {
+      this.stopTrack(id);
+    }
+  }
+
+  setMasterVolume(vol: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    if (this.ctx && this.masterGain) {
+      this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, this.ctx.currentTime, 0.06);
+    }
+  }
+
+  setWarmth(amount: number): void {
+    this.warmthAmount = Math.max(0, Math.min(1, Number(amount) || 0));
+    if (this.ctx && this.warmthFilter) {
+      this.warmthFilter.frequency.setTargetAtTime(
+        this._warmthToHz(this.warmthAmount),
+        this.ctx.currentTime,
+        0.12
+      );
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.isMuted = Boolean(muted);
+    if (this.ctx && this.muteGain) {
+      this.muteGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.muteGain.gain.setTargetAtTime(this.isMuted ? 0.0 : 1.0, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  fadeOutAndStop(durationSeconds = 6, onComplete?: () => void): void {
+    if (!this.ctx || !this.masterGain || this.tracks.size === 0) {
+      this.stopAll();
+      onComplete?.();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.cancelScheduledValues(now);
+    this.masterGain.gain.setValueAtTime(Math.max(0.001, this.masterGain.gain.value), now);
+    this.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSeconds);
+
+    window.setTimeout(() => {
+      this.stopAll();
+      if (this.ctx && this.masterGain) {
+        this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.masterGain.gain.setValueAtTime(this.masterVolume, this.ctx.currentTime);
+      }
+      onComplete?.();
+    }, durationSeconds * 1000 + 250);
+  }
+
+  getActiveCount(): number {
+    return this.tracks.size;
+  }
+
+  getVisualizerData(): VisualizerTelemetry {
+    if (!this.analyser || !this.timeDomainBuffer || !this.frequencyBuffer) {
+      return { timeDomain: null, frequency: null, db: -Infinity, rms: 0 };
+    }
+    this.analyser.getByteTimeDomainData(this.timeDomainBuffer);
+    this.analyser.getByteFrequencyData(this.frequencyBuffer);
+
+    let sumSquares = 0;
+    const len = this.timeDomainBuffer.length;
+    for (let i = 0; i < len; i++) {
+      const normalized = (this.timeDomainBuffer[i] - 128) / 128;
+      sumSquares += normalized * normalized;
+    }
+    const rms = Math.sqrt(sumSquares / len);
+    const db = rms > 0.0002 ? 20 * Math.log10(rms) : -Infinity;
+    return { timeDomain: this.timeDomainBuffer, frequency: this.frequencyBuffer, db, rms };
+  }
+
+  private async _buildCustomTrack(trackId: string, dest: AudioNode): Promise<() => void> {
+    const buffer = await this._getCustomBuffer(trackId);
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+
+    const warmth = ctx.createBiquadFilter();
+    warmth.type = 'lowpass';
+    warmth.frequency.value = 12000;
+
+    const trim = ctx.createGain();
+    trim.gain.value = 0.85;
+
+    src.connect(warmth);
+    warmth.connect(trim);
+    trim.connect(dest);
+    src.start();
+
+    return () => this._disposeNodes([src, warmth, trim]);
+  }
+
+  private _buildProceduralTrack(trackId: string, dest: AudioNode): (() => void) | null {
+    switch (trackId) {
+      case 'balcony-rain':
+        return this._synthBalconyRain(dest);
+      case 'breakfast-steam':
+        return this._synthBreakfastSteam(dest);
+      case 'late-subway':
+        return this._synthLateSubway(dest);
+      case 'afternoon-fan':
+        return this._synthAfternoonFan(dest);
+      case 'winter-hearth':
+        return this._synthWinterHearth(dest);
+      case 'library-clock':
+        return this._synthLibraryClock(dest);
+      case 'dusk-river':
+        return this._synthDuskRiver(dest);
+      case 'midnight-konbini':
+        return this._synthMidnightKonbini(dest);
+      case 'forest-breeze':
+        return this._synthForestBreeze(dest);
+      case 'vinyl-study':
+        return this._synthVinylStudy(dest);
+      default:
+        return null;
+    }
+  }
+
+  private _synthBalconyRain(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let timerId: number | null = null;
+
+    const rainNoise = this._loopNoise('pink', 1.0);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 260;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1250;
+    bp.Q.value = 0.52;
+
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.34;
+    rainNoise.connect(hp);
+    hp.connect(bp);
+    bp.connect(rainGain);
+    rainGain.connect(dest);
+    rainNoise.start();
+    nodes.push(rainNoise, hp, bp, rainGain);
+
+    const lowNoise = this._loopNoise('brown', 0.9);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 230;
+    const lowGain = ctx.createGain();
+    lowGain.gain.value = 0.22;
+    lowNoise.connect(lp);
+    lp.connect(lowGain);
+    lowGain.connect(dest);
+    lowNoise.start();
+    nodes.push(lowNoise, lp, lowGain);
+
+    const scheduleDrop = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      const filter = ctx.createBiquadFilter();
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.72);
+
+      const freq = 480 + Math.random() * 1250;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * 1.18, now);
+      osc.frequency.exponentialRampToValueAtTime(freq, now + 0.032);
+
+      filter.type = 'bandpass';
+      filter.frequency.value = freq;
+      filter.Q.value = 2.4;
+
+      const peak = 0.025 + Math.random() * 0.055;
+      const decay = 0.035 + Math.random() * 0.055;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.003);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + decay);
+
+      osc.connect(filter);
+      filter.connect(env);
+      if (pan) {
+        env.connect(pan);
+        pan.connect(dest);
+      } else {
+        env.connect(dest);
+      }
+
+      osc.start(now);
+      osc.stop(now + decay + 0.02);
+      timerId = window.setTimeout(scheduleDrop, 75 + Math.random() * 290);
+    };
+    scheduleDrop();
+
+    return () => {
+      alive = false;
+      if (timerId) window.clearTimeout(timerId);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  private _synthBreakfastSteam(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let timerId: number | null = null;
+
+    const steam = this._loopNoise('pink', 1.12);
+    const steamBp = ctx.createBiquadFilter();
+    steamBp.type = 'bandpass';
+    steamBp.frequency.value = 1680;
+    steamBp.Q.value = 0.85;
+    const steamGain = ctx.createGain();
+    steamGain.gain.value = 0.19;
+
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.21;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 0.065;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(steamGain.gain);
+
+    steam.connect(steamBp);
+    steamBp.connect(steamGain);
+    steamGain.connect(dest);
+    steam.start();
+    lfo.start();
+    nodes.push(steam, steamBp, steamGain, lfo, lfoDepth);
+
+    const warmth = this._loopNoise('brown', 1.0);
+    const warmBp = ctx.createBiquadFilter();
+    warmBp.type = 'bandpass';
+    warmBp.frequency.value = 310;
+    warmBp.Q.value = 0.75;
+    const warmGain = ctx.createGain();
+    warmGain.gain.value = 0.26;
+    warmth.connect(warmBp);
+    warmBp.connect(warmGain);
+    warmGain.connect(dest);
+    warmth.start();
+    nodes.push(warmth, warmBp, warmGain);
+
+    const triggerClink = (delayOffset = 0) => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime + delayOffset;
+      const baseFreq = 2250 + Math.random() * 1450;
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.65);
+      const out = pan || dest;
+      if (pan) pan.connect(dest);
+
+      [1, 1.52].forEach((ratio, idx) => {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseFreq * ratio, now);
+        const amp = (idx === 0 ? 0.032 : 0.015) * (0.65 + Math.random() * 0.5);
+        const dur = idx === 0 ? 0.14 : 0.09;
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(amp, now + 0.0025);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(env);
+        env.connect(out);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      });
+    };
+
+    const scheduleClink = () => {
+      if (!alive) return;
+      triggerClink(0);
+      if (Math.random() < 0.42) triggerClink(0.14 + Math.random() * 0.12);
+      timerId = window.setTimeout(scheduleClink, 2400 + Math.random() * 4400);
+    };
+    timerId = window.setTimeout(scheduleClink, 900);
+
+    return () => {
+      alive = false;
+      if (timerId) window.clearTimeout(timerId);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  private _synthLateSubway(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let timerId: number | null = null;
+
+    const rumble = this._loopNoise('brown', 0.85);
+    const rumbleLp = ctx.createBiquadFilter();
+    rumbleLp.type = 'lowpass';
+    rumbleLp.frequency.value = 160;
+    rumbleLp.Q.value = 1.2;
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0.42;
+    rumble.connect(rumbleLp);
+    rumbleLp.connect(rumbleGain);
+    rumbleGain.connect(dest);
+    rumble.start();
+    nodes.push(rumble, rumbleLp, rumbleGain);
+
+    const drone1 = ctx.createOscillator();
+    drone1.type = 'sine';
+    drone1.frequency.value = 57;
+    const drone2 = ctx.createOscillator();
+    drone2.type = 'triangle';
+    drone2.frequency.value = 114;
+    const droneLp = ctx.createBiquadFilter();
+    droneLp.type = 'lowpass';
+    droneLp.frequency.value = 180;
+    const droneGain = ctx.createGain();
+    droneGain.gain.value = 0.055;
+    drone1.connect(droneLp);
+    drone2.connect(droneLp);
+    droneLp.connect(droneGain);
+    droneGain.connect(dest);
+    drone1.start();
+    drone2.start();
+    nodes.push(drone1, drone2, droneLp, droneGain);
+
+    const wind = this._loopNoise('pink', 1.0);
+    const windBp = ctx.createBiquadFilter();
+    windBp.type = 'bandpass';
+    windBp.frequency.value = 390;
+    windBp.Q.value = 1.25;
+    const windLfo = ctx.createOscillator();
+    windLfo.type = 'sine';
+    windLfo.frequency.value = 0.085;
+    const windLfoGain = ctx.createGain();
+    windLfoGain.gain.value = 145;
+    windLfo.connect(windLfoGain);
+    windLfoGain.connect(windBp.frequency);
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0.16;
+    wind.connect(windBp);
+    windBp.connect(windGain);
+    windGain.connect(dest);
+    wind.start();
+    windLfo.start();
+    nodes.push(wind, windBp, windLfo, windLfoGain, windGain);
+
+    const triggerJoint = (offsetSec: number, pitchScale: number) => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime + offsetSec;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140 * pitchScale, now);
+      osc.frequency.exponentialRampToValueAtTime(52 * pitchScale, now + 0.075);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.14, now + 0.006);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 320;
+      osc.connect(lp);
+      lp.connect(env);
+      env.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    };
+
+    const scheduleRailBeat = () => {
+      if (!alive) return;
+      triggerJoint(0, 1.0);
+      triggerJoint(0.165, 0.92);
+      if (Math.random() < 0.25 && this.ctx) {
+        const now = ctx.currentTime;
+        const curveOsc = ctx.createOscillator();
+        const curveGain = ctx.createGain();
+        curveOsc.type = 'sine';
+        curveOsc.frequency.setValueAtTime(470 + Math.random() * 80, now);
+        curveOsc.frequency.linearRampToValueAtTime(430 + Math.random() * 50, now + 1.8);
+        curveGain.gain.setValueAtTime(0.0001, now);
+        curveGain.gain.linearRampToValueAtTime(0.012, now + 0.65);
+        curveGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.85);
+        curveOsc.connect(curveGain);
+        curveGain.connect(dest);
+        curveOsc.start(now);
+        curveOsc.stop(now + 1.9);
+      }
+      timerId = window.setTimeout(scheduleRailBeat, 1320 + Math.random() * 190);
+    };
+    scheduleRailBeat();
+
+    return () => {
+      alive = false;
+      if (timerId) window.clearTimeout(timerId);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  private _synthAfternoonFan(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+
+    const fanAir = this._loopNoise('brown', 1.05);
+    const fanLp = ctx.createBiquadFilter();
+    fanLp.type = 'lowpass';
+    fanLp.frequency.value = 265;
+    const motor = ctx.createOscillator();
+    motor.type = 'sine';
+    motor.frequency.value = 96;
+    const motorGain = ctx.createGain();
+    motorGain.gain.value = 0.04;
+    const fanMix = ctx.createGain();
+    fanMix.gain.value = 0.34;
+
+    const flutterLfo = ctx.createOscillator();
+    flutterLfo.type = 'sine';
+    flutterLfo.frequency.value = 5.6;
+    const flutterDepth = ctx.createGain();
+    flutterDepth.gain.value = 0.04;
+    flutterLfo.connect(flutterDepth);
+    flutterDepth.connect(fanMix.gain);
+
+    const oscPan = this._createPanner(0);
+    const sweepLfo = ctx.createOscillator();
+    sweepLfo.type = 'sine';
+    sweepLfo.frequency.value = 0.135;
+    const panDepth = ctx.createGain();
+    panDepth.gain.value = 0.58;
+    if (oscPan) {
+      sweepLfo.connect(panDepth);
+      panDepth.connect(oscPan.pan);
+    }
+
+    const sweepVolDepth = ctx.createGain();
+    sweepVolDepth.gain.value = 0.06;
+    sweepLfo.connect(sweepVolDepth);
+    sweepVolDepth.connect(fanMix.gain);
+
+    fanAir.connect(fanLp);
+    fanLp.connect(fanMix);
+    motor.connect(motorGain);
+    motorGain.connect(fanMix);
+    if (oscPan) {
+      fanMix.connect(oscPan);
+      oscPan.connect(dest);
+      nodes.push(oscPan);
+    } else {
+      fanMix.connect(dest);
+    }
+
+    fanAir.start();
+    motor.start();
+    flutterLfo.start();
+    sweepLfo.start();
+    nodes.push(fanAir, fanLp, motor, motorGain, fanMix, flutterLfo, flutterDepth, sweepLfo, panDepth, sweepVolDepth);
+
+    const cicadaNoise = this._loopNoise('white', 1.0);
+    const cicadaBp1 = ctx.createBiquadFilter();
+    cicadaBp1.type = 'bandpass';
+    cicadaBp1.frequency.value = 4650;
+    cicadaBp1.Q.value = 5.2;
+    const cicadaBp2 = ctx.createBiquadFilter();
+    cicadaBp2.type = 'bandpass';
+    cicadaBp2.frequency.value = 5950;
+    cicadaBp2.Q.value = 6.0;
+    const cicadaGain = ctx.createGain();
+    cicadaGain.gain.value = 0.032;
+
+    const shimmerLfo = ctx.createOscillator();
+    shimmerLfo.frequency.value = 13.5;
+    const shimmerDepth = ctx.createGain();
+    shimmerDepth.gain.value = 0.011;
+    shimmerLfo.connect(shimmerDepth);
+    shimmerDepth.connect(cicadaGain.gain);
+
+    const swellLfo = ctx.createOscillator();
+    swellLfo.frequency.value = 0.17;
+    const swellDepth = ctx.createGain();
+    swellDepth.gain.value = 0.018;
+    swellLfo.connect(swellDepth);
+    swellDepth.connect(cicadaGain.gain);
+
+    cicadaNoise.connect(cicadaBp1);
+    cicadaNoise.connect(cicadaBp2);
+    cicadaBp1.connect(cicadaGain);
+    cicadaBp2.connect(cicadaGain);
+    cicadaGain.connect(dest);
+    cicadaNoise.start();
+    shimmerLfo.start();
+    swellLfo.start();
+    nodes.push(cicadaNoise, cicadaBp1, cicadaBp2, cicadaGain, shimmerLfo, shimmerDepth, swellLfo, swellDepth);
+
+    return () => this._disposeNodes(nodes);
+  }
+
+  private _synthWinterHearth(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let timerId: number | null = null;
+
+    const rumble = this._loopNoise('brown', 0.88);
+    const rumbleLp = ctx.createBiquadFilter();
+    rumbleLp.type = 'lowpass';
+    rumbleLp.frequency.value = 148;
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0.4;
+
+    const flickerLfo = ctx.createOscillator();
+    flickerLfo.frequency.value = 0.48;
+    const flickerDepth = ctx.createGain();
+    flickerDepth.gain.value = 0.09;
+    flickerLfo.connect(flickerDepth);
+    flickerDepth.connect(rumbleGain.gain);
+
+    rumble.connect(rumbleLp);
+    rumbleLp.connect(rumbleGain);
+    rumbleGain.connect(dest);
+    rumble.start();
+    flickerLfo.start();
+    nodes.push(rumble, rumbleLp, rumbleGain, flickerLfo, flickerDepth);
+
+    const flame = this._loopNoise('pink', 1.0);
+    const flameBp = ctx.createBiquadFilter();
+    flameBp.type = 'bandpass';
+    flameBp.frequency.value = 460;
+    flameBp.Q.value = 0.85;
+    const flameGain = ctx.createGain();
+    flameGain.gain.value = 0.13;
+    flame.connect(flameBp);
+    flameBp.connect(flameGain);
+    flameGain.connect(dest);
+    flame.start();
+    nodes.push(flame, flameBp, flameGain);
+
+    const scheduleCrackle = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const isDeepPop = Math.random() < 0.22;
+      const burst = ctx.createBufferSource();
+      burst.buffer = this.noiseBuffers!.white;
+      const offset = Math.random() * 3.5;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = isDeepPop ? 650 + Math.random() * 450 : 2300 + Math.random() * 3200;
+      filter.Q.value = isDeepPop ? 2.2 : 1.8;
+
+      const env = ctx.createGain();
+      const peak = isDeepPop ? 0.14 + Math.random() * 0.14 : 0.08 + Math.random() * 0.16;
+      const dur = isDeepPop ? 0.028 : 0.007 + Math.random() * 0.011;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.0012);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.65);
+      burst.connect(filter);
+      filter.connect(env);
+      if (pan) {
+        env.connect(pan);
+        pan.connect(dest);
+      } else {
+        env.connect(dest);
+      }
+
+      burst.start(now, offset, dur + 0.015);
+      timerId = window.setTimeout(scheduleCrackle, 90 + Math.random() * 560);
+    };
+    scheduleCrackle();
+
+    return () => {
+      alive = false;
+      if (timerId) window.clearTimeout(timerId);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  private _synthLibraryClock(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let clockInterval: number | null = null;
+    let pageTimer: number | null = null;
+    let isTick = true;
+
+    const room = this._loopNoise('pink', 0.92);
+    const roomLp = ctx.createBiquadFilter();
+    roomLp.type = 'lowpass';
+    roomLp.frequency.value = 310;
+    const roomGain = ctx.createGain();
+    roomGain.gain.value = 0.075;
+    room.connect(roomLp);
+    roomLp.connect(roomGain);
+    roomGain.connect(dest);
+    room.start();
+    nodes.push(room, roomLp, roomGain);
+
+    const playPendulum = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const freq = isTick ? 840 : 655;
+      isTick = !isTick;
+
+      const clickSrc = ctx.createBufferSource();
+      clickSrc.buffer = this.noiseBuffers!.pink;
+      const woodBp = ctx.createBiquadFilter();
+      woodBp.type = 'bandpass';
+      woodBp.frequency.value = freq;
+      woodBp.Q.value = 4.5;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.22, now + 0.0025);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+
+      const bodyOsc = ctx.createOscillator();
+      bodyOsc.type = 'sine';
+      bodyOsc.frequency.setValueAtTime(freq * 0.95, now);
+      bodyOsc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.032);
+      const bodyEnv = ctx.createGain();
+      bodyEnv.gain.setValueAtTime(0.0001, now);
+      bodyEnv.gain.linearRampToValueAtTime(0.055, now + 0.002);
+      bodyEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.036);
+
+      const pan = this._createPanner(isTick ? -0.14 : 0.14);
+      const out = pan || dest;
+      if (pan) pan.connect(dest);
+
+      clickSrc.connect(woodBp);
+      woodBp.connect(env);
+      env.connect(out);
+      bodyOsc.connect(bodyEnv);
+      bodyEnv.connect(out);
+
+      clickSrc.start(now, Math.random() * 2.5, 0.06);
+      bodyOsc.start(now);
+      bodyOsc.stop(now + 0.05);
+    };
+
+    playPendulum();
+    clockInterval = window.setInterval(playPendulum, 1000);
+
+    const schedulePageTurn = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const dur = 0.28 + Math.random() * 0.16;
+      const paper = ctx.createBufferSource();
+      paper.buffer = this.noiseBuffers!.pink;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(920, now);
+      bp.frequency.exponentialRampToValueAtTime(2400, now + dur * 0.55);
+      bp.frequency.exponentialRampToValueAtTime(1100, now + dur);
+      bp.Q.value = 1.6;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.11, now + dur * 0.42);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.45);
+      paper.connect(bp);
+      bp.connect(env);
+      if (pan) {
+        env.connect(pan);
+        pan.connect(dest);
+      } else {
+        env.connect(dest);
+      }
+      paper.start(now, Math.random() * 2.8, dur + 0.04);
+      pageTimer = window.setTimeout(schedulePageTurn, 4800 + Math.random() * 6800);
+    };
+    pageTimer = window.setTimeout(schedulePageTurn, 2600);
+
+    return () => {
+      alive = false;
+      if (clockInterval) window.clearInterval(clockInterval);
+      if (pageTimer) window.clearTimeout(pageTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  private _synthDuskRiver(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+
+    const wave1 = this._loopNoise('pink', 1.0);
+    const lp1 = ctx.createBiquadFilter();
+    lp1.type = 'lowpass';
+    lp1.frequency.value = 620;
+    const gain1 = ctx.createGain();
+    gain1.gain.value = 0.24;
+    const lfo1 = ctx.createOscillator();
+    lfo1.frequency.value = 0.105;
+    const lfo1Freq = ctx.createGain();
+    lfo1Freq.gain.value = 380;
+    lfo1.connect(lfo1Freq);
+    lfo1Freq.connect(lp1.frequency);
+    const lfo1Amp = ctx.createGain();
+    lfo1Amp.gain.value = 0.13;
+    lfo1.connect(lfo1Amp);
+    lfo1Amp.connect(gain1.gain);
+    wave1.connect(lp1);
+    lp1.connect(gain1);
+    gain1.connect(dest);
+    wave1.start();
+    lfo1.start();
+    nodes.push(wave1, lp1, gain1, lfo1, lfo1Freq, lfo1Amp);
+
+    const wave2 = this._loopNoise('white', 0.96);
+    const bp2 = ctx.createBiquadFilter();
+    bp2.type = 'bandpass';
+    bp2.frequency.value = 820;
+    const gain2 = ctx.createGain();
+    gain2.gain.value = 0.065;
+    const lfo2 = ctx.createOscillator();
+    lfo2.frequency.value = 0.072;
+    const lfo2Amp = ctx.createGain();
+    lfo2Amp.gain.value = 0.048;
+    lfo2.connect(lfo2Amp);
+    lfo2Amp.connect(gain2.gain);
+    wave2.connect(bp2);
+    bp2.connect(gain2);
+    gain2.connect(dest);
+    wave2.start();
+    lfo2.start();
+    nodes.push(wave2, bp2, gain2, lfo2, lfo2Amp);
+
+    const deep = this._loopNoise('brown', 0.8);
+    const deepLp = ctx.createBiquadFilter();
+    deepLp.type = 'lowpass';
+    deepLp.frequency.value = 135;
+    const deepGain = ctx.createGain();
+    deepGain.gain.value = 0.2;
+    deep.connect(deepLp);
+    deepLp.connect(deepGain);
+    deepGain.connect(dest);
+    deep.start();
+    nodes.push(deep, deepLp, deepGain);
+
+    return () => this._disposeNodes(nodes);
+  }
+
+  private _synthMidnightKonbini(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let timerId: number | null = null;
+
+    const humLp = ctx.createBiquadFilter();
+    humLp.type = 'lowpass';
+    humLp.frequency.value = 260;
+    humLp.connect(dest);
+    nodes.push(humLp);
+
+    const harmonics: Array<{ freq: number; gain: number; type: OscillatorType }> = [
+      { freq: 60, gain: 0.075, type: 'sine' },
+      { freq: 120, gain: 0.036, type: 'sine' },
+      { freq: 180, gain: 0.014, type: 'triangle' },
+    ];
+    harmonics.forEach((h) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = h.type;
+      osc.frequency.value = h.freq;
+      g.gain.value = h.gain;
+      osc.connect(g);
+      g.connect(humLp);
+      osc.start();
+      nodes.push(osc, g);
+    });
+
+    const air = this._loopNoise('pink', 1.0);
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.value = 420;
+    const airGain = ctx.createGain();
+    airGain.gain.value = 0.095;
+    air.connect(airLp);
+    airLp.connect(airGain);
+    airGain.connect(dest);
+    air.start();
+    nodes.push(air, airLp, airGain);
+
+    const playDoorChime = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const notes = [659.25, 523.25, 392.0, 523.25];
+      const chimeLp = ctx.createBiquadFilter();
+      chimeLp.type = 'lowpass';
+      chimeLp.frequency.value = 1950;
+      const pan = this._createPanner(0.28);
+      if (pan) {
+        chimeLp.connect(pan);
+        pan.connect(dest);
+      } else {
+        chimeLp.connect(dest);
+      }
+
+      notes.forEach((freq, i) => {
+        const t = now + i * 0.27;
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t);
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(0.036, t + 0.015);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + 0.72);
+        osc.connect(env);
+        env.connect(chimeLp);
+        osc.start(t);
+        osc.stop(t + 0.78);
+      });
+      timerId = window.setTimeout(playDoorChime, 11500 + Math.random() * 9500);
+    };
+    timerId = window.setTimeout(playDoorChime, 3200);
+
+    return () => {
+      alive = false;
+      if (timerId) window.clearTimeout(timerId);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 9. 槐荫林间晨风鸟鸣（新增） — Canopy leaf rustle LFO + delicate stereo morning songbird calls
+   */
+  private _synthForestBreeze(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let birdTimer: number | null = null;
+
+    const breeze = this._loopNoise('pink', 1.04);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 680;
+    bp.Q.value = 0.7;
+
+    const breezeGain = ctx.createGain();
+    breezeGain.gain.value = 0.22;
+
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.12;
+    const lfoFreq = ctx.createGain();
+    lfoFreq.gain.value = 340;
+    lfo.connect(lfoFreq);
+    lfoFreq.connect(bp.frequency);
+
+    const lfoAmp = ctx.createGain();
+    lfoAmp.gain.value = 0.09;
+    lfo.connect(lfoAmp);
+    lfoAmp.connect(breezeGain.gain);
+
+    breeze.connect(bp);
+    bp.connect(breezeGain);
+    breezeGain.connect(dest);
+    breeze.start();
+    lfo.start();
+    nodes.push(breeze, bp, breezeGain, lfo, lfoFreq, lfoAmp);
+
+    const triggerBird = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.75);
+      const out = pan || dest;
+      if (pan) pan.connect(dest);
+
+      const base = 2400 + Math.random() * 900;
+      const syllables = Math.random() < 0.55 ? 2 : 3;
+      for (let i = 0; i < syllables; i++) {
+        const t = now + i * 0.19;
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base * (1 + i * 0.08), t);
+        osc.frequency.exponentialRampToValueAtTime(base * (1.24 - i * 0.04), t + 0.08);
+        osc.frequency.exponentialRampToValueAtTime(base * 0.94, t + 0.15);
+
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(0.024, t + 0.02);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+
+        osc.connect(env);
+        env.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.18);
+      }
+      birdTimer = window.setTimeout(triggerBird, 3600 + Math.random() * 5800);
+    };
+    birdTimer = window.setTimeout(triggerBird, 1400);
+
+    return () => {
+      alive = false;
+      if (birdTimer) window.clearTimeout(birdTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 10. 旧书店黑胶底噪与雨窗（新增） — Lo-fi warm turntable bed + organic stylus dust crackles
+   */
+  private _synthVinylStudy(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let dustTimer: number | null = null;
+
+    // Warm analog surface hiss
+    const hiss = this._loopNoise('pink', 0.96);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 950;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 5400;
+    const hissGain = ctx.createGain();
+    hissGain.gain.value = 0.11;
+    hiss.connect(hp);
+    hp.connect(lp);
+    lp.connect(hissGain);
+    hissGain.connect(dest);
+    hiss.start();
+    nodes.push(hiss, hp, lp, hissGain);
+
+    // Subtle turntable 33rpm rumble
+    const rumble = this._loopNoise('brown', 0.72);
+    const rLp = ctx.createBiquadFilter();
+    rLp.type = 'lowpass';
+    rLp.frequency.value = 95;
+    const rGain = ctx.createGain();
+    rGain.gain.value = 0.24;
+    rumble.connect(rLp);
+    rLp.connect(rGain);
+    rGain.connect(dest);
+    rumble.start();
+    nodes.push(rumble, rLp, rGain);
+
+    // Organic gentle dust crackles
+    const scheduleDust = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const burst = ctx.createBufferSource();
+      burst.buffer = this.noiseBuffers!.white;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 2800 + Math.random() * 2400;
+      bp.Q.value = 2.0;
+      const env = ctx.createGain();
+      const peak = 0.045 + Math.random() * 0.075;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.001);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.006);
+      burst.connect(bp);
+      bp.connect(env);
+      env.connect(dest);
+      burst.start(now, Math.random() * 4.0, 0.01);
+      dustTimer = window.setTimeout(scheduleDust, 140 + Math.random() * 680);
+    };
+    scheduleDust();
+
+    return () => {
+      alive = false;
+      if (dustTimer) window.clearTimeout(dustTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  private _disposeNodes(nodes: AudioNode[]): void {
+    for (const n of nodes) {
+      try {
+        if ('stop' in n && typeof (n as OscillatorNode).stop === 'function') {
+          (n as OscillatorNode).stop();
+        }
+      } catch {
+        // ignore
+      }
+      try {
+        n.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+  }
+}

@@ -1,0 +1,169 @@
+import { appStore } from '../store/state';
+
+/**
+ * 60fps High-DPI 实时声场示波器与频谱渲染器
+ */
+export function startOscilloscopeLoop(
+  canvas: HTMLCanvasElement,
+  onDbUpdate?: (dbText: string) => void
+): () => void {
+  let rafId = 0;
+  let running = true;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return () => {};
+
+  const render = () => {
+    if (!running) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(240, Math.floor(rect.width));
+    const h = Math.max(88, Math.floor(rect.height));
+
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const isDark = appStore.theme === 'dark';
+    const bgColor = isDark ? '#0B1218' : '#0F1A22';
+    const gridColor = 'rgba(45, 212, 191, 0.12)';
+    const waveColor = '#2DD4BF';
+    const accentColor = '#FB923C';
+
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle oscilloscope reticle lines
+    ctx.strokeStyle = gridColor;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    for (let x = w / 6; x < w; x += w / 6) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, h);
+    }
+    ctx.stroke();
+
+    const { timeDomain, frequency, db } = appStore.engine.getVisualizerData();
+    const activeCount = appStore.getActiveTracks().length;
+
+    if (onDbUpdate) {
+      const dbText = activeCount === 0 || !Number.isFinite(db) ? '-∞ dB' : `${db.toFixed(1)} dB`;
+      onDbUpdate(dbText);
+    }
+
+    if (activeCount === 0 || appStore.isMuted || !timeDomain || !frequency) {
+      // Gentle idle horizon line
+      ctx.strokeStyle = 'rgba(45, 212, 191, 0.35)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, h / 2);
+      ctx.lineTo(w, h / 2);
+      ctx.stroke();
+    } else if (appStore.vizMode === 'wave') {
+      ctx.strokeStyle = waveColor;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const step = Math.max(1, Math.floor(timeDomain.length / w));
+      let x = 0;
+      for (let i = 0; i < timeDomain.length; i += step) {
+        const v = (timeDomain[i] - 128) / 128;
+        const y = h / 2 + v * (h * 0.42);
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+        x += w / (timeDomain.length / step);
+      }
+      ctx.stroke();
+    } else {
+      const bars = 44;
+      const barW = (w - 24) / bars;
+      const usableBins = Math.floor(frequency.length * 0.48);
+      for (let i = 0; i < bars; i++) {
+        const bin = Math.floor((i / bars) * usableBins);
+        const val = frequency[bin] / 255;
+        const barH = Math.max(3, val * (h - 22));
+        const bx = 12 + i * barW;
+        const by = h - 10 - barH;
+        ctx.fillStyle = val > 0.72 ? accentColor : waveColor;
+        ctx.fillRect(bx + 1, by, Math.max(2, barW - 3), barH);
+      }
+    }
+
+    rafId = window.requestAnimationFrame(render);
+  };
+
+  rafId = window.requestAnimationFrame(render);
+  return () => {
+    running = false;
+    window.cancelAnimationFrame(rafId);
+  };
+}
+
+/**
+ * 专注页呼吸光环动画（实时响应 Web Audio RMS 声能）
+ */
+export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
+  let rafId = 0;
+  let running = true;
+  let phase = 0;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return () => {};
+
+  const draw = () => {
+    if (!running) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const size = 260;
+    if (canvas.width !== size * dpr) {
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    const { rms } = appStore.engine.getVisualizerData();
+    const active = appStore.getActiveTracks().length > 0 && !appStore.isMuted;
+    phase += active ? 0.018 : 0.008;
+
+    const cx = size / 2;
+    const cy = size / 2;
+    const energy = active ? Math.min(1, rms * 5.2) : 0;
+    const breath = Math.sin(phase) * 7;
+
+    // Outer ambient halos
+    for (let rIdx = 2; rIdx >= 0; rIdx--) {
+      const radius = 58 + rIdx * 24 + breath * (rIdx * 0.45 + 0.5) + energy * 18;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fillStyle =
+        rIdx === 0
+          ? 'rgba(20, 184, 166, 0.24)'
+          : rIdx === 1
+          ? 'rgba(20, 184, 166, 0.12)'
+          : 'rgba(20, 184, 166, 0.06)';
+      ctx.fill();
+    }
+
+    // Progress arc when timer running
+    if (appStore.timer.running && appStore.timer.totalSeconds > 0) {
+      const progress = appStore.timer.remainingSeconds / appStore.timer.totalSeconds;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 108, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.strokeStyle = appStore.timer.fading ? '#FB923C' : '#14B8A6';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    rafId = window.requestAnimationFrame(draw);
+  };
+
+  rafId = window.requestAnimationFrame(draw);
+  return () => {
+    running = false;
+    window.cancelAnimationFrame(rafId);
+  };
+}

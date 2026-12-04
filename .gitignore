@@ -1,16 +1,6 @@
-# macOS & OS artifacts
+node_modules/
 .DS_Store
 Thumbs.db
-Desktop.ini
-
-# Editor & IDE directories
+*.log
 .vscode/
 .idea/
-*.swp
-*.swo
-*~
-
-# Logs & temporary files
-*.log
-tmp/
-.cache/

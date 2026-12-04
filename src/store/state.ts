@@ -1,0 +1,514 @@
+import { SoundscapeAudioEngine } from '../audio/engine';
+import { BUILTIN_PRESETS, BUILTIN_TRACKS } from '../data/soundscapes';
+import { showToast } from '../components/toast';
+import { deleteAudioBlob, getAudioBlob, putAudioBlob } from './audioDb';
+import type {
+  SceneRecipe,
+  SoundscapeTrack,
+  ThemeMode,
+  TimerState,
+  TrackRuntimeState,
+  VisualizerMode,
+} from '../types';
+
+const LS_KEY = 'living_soundscape_v2';
+const LEGACY_RECIPES_KEY = 'living_soundscape_recipes_v1';
+
+interface PersistedData {
+  theme: ThemeMode;
+  masterVolume: number;
+  warmth: number;
+  savedRecipes: SceneRecipe[];
+  customTracks: SoundscapeTrack[];
+}
+
+type Listener = () => void;
+
+class AppStore {
+  readonly engine = new SoundscapeAudioEngine();
+
+  theme: ThemeMode = 'light';
+  masterVolume = 0.8;
+  warmth = 0; // 0..1
+  isMuted = false;
+  vizMode: VisualizerMode = 'wave';
+
+  customTracks: SoundscapeTrack[] = [];
+  savedRecipes: SceneRecipe[] = [];
+  trackStates = new Map<string, TrackRuntimeState>();
+  soloTrackId: string | null = null;
+  activePresetId: string | null = null;
+  selectedMapTrackId: string | null = null;
+
+  timer: TimerState = {
+    mode: 'focus',
+    totalSeconds: 0,
+    remainingSeconds: 0,
+    running: false,
+    fading: false,
+  };
+
+  private timerInterval: number | null = null;
+  private listeners = new Set<Listener>();
+
+  constructor() {
+    this._hydratePersisted();
+    this._initTrackStates();
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  emit(): void {
+    this.listeners.forEach((fn) => fn());
+  }
+
+  getAllTracks(): SoundscapeTrack[] {
+    return [...BUILTIN_TRACKS, ...this.customTracks];
+  }
+
+  getTrackById(id: string): SoundscapeTrack | undefined {
+    return this.getAllTracks().find((t) => t.id === id);
+  }
+
+  getTrackState(id: string): TrackRuntimeState {
+    const existing = this.trackStates.get(id);
+    if (existing) return existing;
+    const track = this.getTrackById(id);
+    const fresh: TrackRuntimeState = {
+      active: false,
+      volume: track?.defaultVolume ?? 0.6,
+      pan: track?.defaultPan ?? 0,
+    };
+    this.trackStates.set(id, fresh);
+    return fresh;
+  }
+
+  getActiveTracks(): SoundscapeTrack[] {
+    return this.getAllTracks().filter((t) => this.getTrackState(t.id).active);
+  }
+
+  async initAsync(): Promise<void> {
+    this.applyTheme(this.theme, false);
+    this.engine.setMasterVolume(this.masterVolume);
+    this.engine.setWarmth(this.warmth);
+
+    for (const ct of this.customTracks) {
+      const blob = await getAudioBlob(ct.id);
+      if (blob) {
+        this.engine.registerCustomAudio(ct.id, blob);
+      }
+    }
+    this.emit();
+  }
+
+  applyTheme(mode: ThemeMode, notify = true): void {
+    this.theme = mode;
+    document.documentElement.dataset.theme = mode;
+    this._persist();
+    if (notify) {
+      showToast(mode === 'dark' ? '已切换至夜幕声场室暗色模式' : '已切换至晨雾声学馆亮色模式');
+    }
+    this.emit();
+  }
+
+  setVizMode(mode: VisualizerMode): void {
+    this.vizMode = mode;
+    this.emit();
+  }
+
+  async toggleTrack(trackId: string): Promise<void> {
+    const st = this.getTrackState(trackId);
+    const nextActive = !st.active;
+    if (nextActive && this.soloTrackId && this.soloTrackId !== trackId) {
+      this.soloTrackId = null;
+    }
+    await this.setTrackVolume(trackId, nextActive ? Math.max(0.25, st.volume) : st.volume, nextActive);
+  }
+
+  async setTrackVolume(trackId: string, volume: number, forceActive?: boolean): Promise<void> {
+    const st = this.getTrackState(trackId);
+    const clamped = Math.max(0, Math.min(1, volume));
+    const nextActive = forceActive !== undefined ? forceActive : clamped > 0.01;
+    st.volume = clamped > 0.01 ? clamped : st.volume;
+    st.active = nextActive;
+    this.activePresetId = null;
+
+    try {
+      await this.engine.setTrackState(trackId, nextActive, st.volume, st.pan);
+    } catch (err) {
+      st.active = false;
+      showToast(err instanceof Error ? err.message : '音频启动失败，请重试', 'error');
+    }
+    this.emit();
+  }
+
+  setTrackPan(trackId: string, pan: number): void {
+    const st = this.getTrackState(trackId);
+    st.pan = Math.max(-1, Math.min(1, pan));
+    this.engine.setTrackPan(trackId, st.pan);
+    this.emit();
+  }
+
+  async toggleSolo(trackId: string): Promise<void> {
+    if (this.soloTrackId === trackId) {
+      this.soloTrackId = null;
+      // Restore all active tracks
+      for (const track of this.getAllTracks()) {
+        const st = this.getTrackState(track.id);
+        await this.engine.setTrackState(track.id, st.active, st.volume, st.pan);
+      }
+      showToast('已退出独奏模式');
+    } else {
+      this.soloTrackId = trackId;
+      const target = this.getTrackState(trackId);
+      target.active = true;
+      for (const track of this.getAllTracks()) {
+        const st = this.getTrackState(track.id);
+        const shouldPlay = track.id === trackId;
+        await this.engine.setTrackState(track.id, shouldPlay, st.volume, st.pan);
+      }
+      const meta = this.getTrackById(trackId);
+      showToast(`正在独奏试听：${meta?.name ?? trackId}`);
+    }
+    this.emit();
+  }
+
+  setMasterVolume(vol: number): void {
+    this.masterVolume = Math.max(0, Math.min(1, vol));
+    this.engine.setMasterVolume(this.masterVolume);
+    this._persist();
+    this.emit();
+  }
+
+  setWarmth(amount: number): void {
+    this.warmth = Math.max(0, Math.min(1, amount));
+    this.engine.setWarmth(this.warmth);
+    this._persist();
+    this.emit();
+  }
+
+  async toggleMuteOrStartDefault(): Promise<void> {
+    if (this.getActiveTracks().length === 0) {
+      await this.applyRecipe(BUILTIN_PRESETS[0]);
+      showToast(`已一键启动默认声景「${BUILTIN_PRESETS[0].name}」`, 'success');
+      return;
+    }
+    this.isMuted = !this.isMuted;
+    this.engine.setMuted(this.isMuted);
+    showToast(this.isMuted ? '主输出已静音' : '已恢复声景输出');
+    this.emit();
+  }
+
+  clearAllTracks(): void {
+    this.soloTrackId = null;
+    this.activePresetId = null;
+    this.engine.stopAll();
+    this.trackStates.forEach((st) => {
+      st.active = false;
+    });
+    this.emit();
+  }
+
+  async applyRecipe(recipe: SceneRecipe): Promise<void> {
+    this.soloTrackId = null;
+    this.isMuted = false;
+    this.engine.setMuted(false);
+
+    const mixIds = new Set(Object.keys(recipe.mix));
+    for (const track of this.getAllTracks()) {
+      const st = this.getTrackState(track.id);
+      if (mixIds.has(track.id)) {
+        st.active = true;
+        st.volume = recipe.mix[track.id];
+        if (recipe.pans && typeof recipe.pans[track.id] === 'number') {
+          st.pan = recipe.pans[track.id];
+        }
+        await this.engine.setTrackState(track.id, true, st.volume, st.pan);
+      } else if (st.active) {
+        st.active = false;
+        this.engine.stopTrack(track.id);
+      }
+    }
+    this.activePresetId = recipe.id;
+    this.emit();
+  }
+
+  saveCurrentMixAsRecipe(name: string, tag = '个人配方'): SceneRecipe | null {
+    const active = this.getActiveTracks();
+    if (active.length === 0) {
+      showToast('请先开启至少 1 条声轨再保存配方', 'error');
+      return null;
+    }
+    const mix: Record<string, number> = {};
+    const pans: Record<string, number> = {};
+    active.forEach((t) => {
+      const st = this.getTrackState(t.id);
+      mix[t.id] = Math.round(st.volume * 100) / 100;
+      pans[t.id] = Math.round(st.pan * 100) / 100;
+    });
+    const recipe: SceneRecipe = {
+      id: `user-recipe-${Date.now()}`,
+      name: name.trim(),
+      tag: tag.trim() || '个人配方',
+      desc: active.map((t) => t.shortName).slice(0, 4).join(' · '),
+      isCustom: true,
+      mix,
+      pans,
+    };
+    this.savedRecipes.unshift(recipe);
+    this.activePresetId = recipe.id;
+    this._persist();
+    this.emit();
+    showToast(`已保存专属配方「${recipe.name}」`, 'success');
+    return recipe;
+  }
+
+  deleteSavedRecipe(id: string): void {
+    this.savedRecipes = this.savedRecipes.filter((r) => r.id !== id);
+    if (this.activePresetId === id) this.activePresetId = null;
+    this._persist();
+    this.emit();
+    showToast('已删除该专属配方');
+  }
+
+  async addCustomTrack(
+    meta: Omit<SoundscapeTrack, 'id' | 'isCustom' | 'category' | 'defaultVolume' | 'defaultPan'>,
+    blob: Blob
+  ): Promise<SoundscapeTrack> {
+    const id = `custom-${Date.now()}`;
+    const track: SoundscapeTrack = {
+      ...meta,
+      id,
+      category: 'custom',
+      defaultVolume: 0.72,
+      defaultPan: 0,
+      isCustom: true,
+      createdAt: new Date().toISOString(),
+      mimeType: blob.type || 'audio/webm',
+    };
+
+    await putAudioBlob(id, blob);
+    this.engine.registerCustomAudio(id, blob);
+    this.customTracks.unshift(track);
+    this.trackStates.set(id, { active: true, volume: 0.72, pan: 0 });
+    this._persist();
+
+    try {
+      await this.engine.setTrackState(id, true, 0.72, 0);
+    } catch {
+      showToast('录音已保存至地图，点击地标即可尝试播放');
+    }
+    this.selectedMapTrackId = id;
+    this.emit();
+    return track;
+  }
+
+  async removeCustomTrack(id: string): Promise<void> {
+    this.engine.removeCustomTrack(id);
+    this.customTracks = this.customTracks.filter((t) => t.id !== id);
+    this.trackStates.delete(id);
+    if (this.selectedMapTrackId === id) this.selectedMapTrackId = null;
+    await deleteAudioBlob(id);
+    this._persist();
+    this.emit();
+    showToast('已移除该自定义声景地标');
+  }
+
+  encodeCurrentMixParam(): string {
+    const active = this.getActiveTracks();
+    return active
+      .map((t) => `${t.id}:${Math.round(this.getTrackState(t.id).volume * 100)}`)
+      .join(',');
+  }
+
+  async applyMixFromParam(rawMix: string): Promise<boolean> {
+    const entries = rawMix
+      .split(',')
+      .map((part) => part.split(':'))
+      .filter(([id, vol]) => id && !Number.isNaN(Number(vol)));
+    if (entries.length === 0) return false;
+
+    const mix: Record<string, number> = {};
+    for (const [id, volStr] of entries) {
+      if (this.getTrackById(id)) {
+        mix[id] = Math.max(0.05, Math.min(1, Number(volStr) / 100));
+      }
+    }
+    if (Object.keys(mix).length === 0) return false;
+
+    await this.applyRecipe({
+      id: 'shared-mix',
+      name: '好友分享的声景配方',
+      tag: '分享导入',
+      desc: '',
+      mix,
+    });
+    return true;
+  }
+
+  /* 专注与助眠定时（结束前 7 秒平滑淡出） */
+  startTimer(minutes: number, mode: 'focus' | 'sleep' = 'focus'): void {
+    this.cancelTimer(false);
+    const total = Math.max(60, Math.round(minutes * 60));
+    this.timer = {
+      mode,
+      totalSeconds: total,
+      remainingSeconds: total,
+      running: true,
+      fading: false,
+    };
+
+    if (this.getActiveTracks().length === 0) {
+      void this.applyRecipe(BUILTIN_PRESETS[0]);
+    }
+
+    this.timerInterval = window.setInterval(() => {
+      if (!this.timer.running) return;
+      this.timer.remainingSeconds = Math.max(0, this.timer.remainingSeconds - 1);
+
+      if (this.timer.remainingSeconds === 7 && !this.timer.fading) {
+        this.timer.fading = true;
+        this.engine.fadeOutAndStop(6.5, () => {
+          this.trackStates.forEach((st) => {
+            st.active = false;
+          });
+          this.activePresetId = null;
+          this.timer.running = false;
+          this.timer.fading = false;
+          this.timer.remainingSeconds = 0;
+          if (this.timerInterval) {
+            window.clearInterval(this.timerInterval);
+            this.timerInterval = null;
+          }
+          showToast(
+            mode === 'sleep' ? '助眠声景已温柔淡出，晚安 🌙' : '专注计时完成，声景已柔和收尾 ✨',
+            'success'
+          );
+          this.emit();
+        });
+      }
+
+      if (this.timer.remainingSeconds === 0 && !this.timer.fading) {
+        this.cancelTimer(false);
+      }
+      this.emit();
+    }, 1000);
+
+    showToast(
+      `已开启 ${minutes} 分钟${mode === 'sleep' ? '助眠渐隐' : '番茄专注'}定时`,
+      'success'
+    );
+    this.emit();
+  }
+
+  cancelTimer(notify = true): void {
+    if (this.timerInterval) {
+      window.clearInterval(this.timerInterval);
+      this.timerInterval = null;
+    }
+    this.timer = {
+      ...this.timer,
+      running: false,
+      fading: false,
+      remainingSeconds: 0,
+      totalSeconds: 0,
+    };
+    if (notify) showToast('已停止定时');
+    this.emit();
+  }
+
+  exportBackupJson(): string {
+    return JSON.stringify(
+      {
+        app: 'living-soundscape-map',
+        version: 2,
+        exportedAt: new Date().toISOString(),
+        data: {
+          theme: this.theme,
+          masterVolume: this.masterVolume,
+          warmth: this.warmth,
+          savedRecipes: this.savedRecipes,
+        },
+      },
+      null,
+      2
+    );
+  }
+
+  importBackupJson(raw: string): void {
+    const parsed = JSON.parse(raw) as { data?: Partial<PersistedData> } & Partial<PersistedData>;
+    const src = parsed.data ?? parsed;
+    if (!src || typeof src !== 'object') throw new Error('备份格式不正确');
+    if (Array.isArray(src.savedRecipes)) {
+      this.savedRecipes = src.savedRecipes;
+    }
+    if (src.theme === 'light' || src.theme === 'dark') {
+      this.applyTheme(src.theme, false);
+    }
+    if (typeof src.masterVolume === 'number') {
+      this.setMasterVolume(src.masterVolume);
+    }
+    if (typeof src.warmth === 'number') {
+      this.setWarmth(src.warmth);
+    }
+    this._persist();
+    this.emit();
+  }
+
+  private _initTrackStates(): void {
+    for (const t of this.getAllTracks()) {
+      if (!this.trackStates.has(t.id)) {
+        this.trackStates.set(t.id, {
+          active: false,
+          volume: t.defaultVolume,
+          pan: t.defaultPan,
+        });
+      }
+    }
+  }
+
+  private _hydratePersisted(): void {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedData>;
+        this.theme = parsed.theme === 'dark' ? 'dark' : 'light';
+        this.masterVolume = typeof parsed.masterVolume === 'number' ? parsed.masterVolume : 0.8;
+        this.warmth = typeof parsed.warmth === 'number' ? parsed.warmth : 0;
+        this.savedRecipes = Array.isArray(parsed.savedRecipes) ? parsed.savedRecipes : [];
+        this.customTracks = Array.isArray(parsed.customTracks) ? parsed.customTracks : [];
+        return;
+      }
+      // 平滑迁移 v1 配方
+      const legacyRecipes = localStorage.getItem(LEGACY_RECIPES_KEY);
+      if (legacyRecipes) {
+        const list = JSON.parse(legacyRecipes) as SceneRecipe[];
+        if (Array.isArray(list)) {
+          this.savedRecipes = list.map((r) => ({ ...r, tag: r.tag || '个人配方', isCustom: true }));
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+  }
+
+  private _persist(): void {
+    const payload: PersistedData = {
+      theme: this.theme,
+      masterVolume: this.masterVolume,
+      warmth: this.warmth,
+      savedRecipes: this.savedRecipes,
+      customTracks: this.customTracks,
+    };
+    try {
+      localStorage.setItem(LS_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore quota
+    }
+  }
+}
+
+export const appStore = new AppStore();

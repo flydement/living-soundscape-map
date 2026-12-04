@@ -1,0 +1,103 @@
+/* ==========================================================================
+   角落留声机 · Living Soundscape Map v2.0 双主题声学设计系统
+   - 晨雾声学馆（默认亮色）：纯瓷白 × 冷灰石面 × 深青黛 × 暖陶橘（零淡黄）
+   - 夜幕声场室（暗色切换）：黑曜石蓝 × 荧光青绿 × 柔暖橘灯
+   ========================================================================== */
+
+:root {
+  --bg-page: #f4f7fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eaf0f6;
+  --bg-hover: #e1eaf2;
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+
+  --accent: #0f766e;
+  --accent-bright: #14b8a6;
+  --accent-hover: #115e59;
+  --accent-soft: #e6f7f5;
+  --accent-border: #99f6e4;
+
+  --live: #ea580c;
+  --live-soft: #ffedd5;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+
+  --border-light: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.045);
+  --shadow-md: 0 12px 30px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 24px 56px rgba(15, 23, 42, 0.14);
+
+  --header-bg: rgba(255, 255, 255, 0.90);
+  --dock-bg: rgba(255, 255, 255, 0.94);
+
+  /* Architectural Blueprint Vector Map Tokens (Light) */
+  --map-terrain: #f6f9fc;
+  --map-grid: rgba(15, 23, 42, 0.10);
+  --map-water: #d7eff5;
+  --map-water-stroke: #0e7490;
+  --map-park: #d9f3e7;
+  --map-park-stroke: #0f766e;
+  --map-block: #e8eef4;
+  --map-block-stroke: rgba(15, 23, 42, 0.14);
+  --map-road: #ffffff;
+  --map-label: #475569;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-pill: 999px;
+
+  --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --container-max: 1240px;
+  --ease: 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] {
+  --bg-page: #0b1117;
+  --bg-surface: #131b24;
+  --bg-subtle: #1b2633;
+  --bg-hover: #243242;
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+
+  --accent: #2dd4bf;
+  --accent-bright: #5eead4;
+  --accent-hover: #14b8a6;
+  --accent-soft: rgba(45, 212, 191, 0.14);
+  --accent-border: rgba(45, 212, 191, 0.34);
+
+  --live: #fb923c;
+  --live-soft: rgba(251, 146, 60, 0.16);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+
+  --border-light: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 14px 34px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 28px 60px rgba(0, 0, 0, 0.6);
+
+  --header-bg: rgba(11, 17, 23, 0.88);
+  --dock-bg: rgba(19, 27, 36, 0.94);
+
+  /* Architectural Blueprint Vector Map Tokens (Dark) */
+  --map-terrain: #0e1620;
+  --map-grid: rgba(148, 163, 184, 0.14);
+  --map-water: #112b38;
+  --map-water-stroke: #38bdf8;
+  --map-park: #122d2a;
+  --map-park-stroke: #2dd4bf;
+  --map-block: #192432;
+  --map-block-stroke: rgba(148, 163, 184, 0.18);
+  --map-road: #223041;
+  --map-label: #94a3b8;
+}

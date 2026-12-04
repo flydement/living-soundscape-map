@@ -1,0 +1,253 @@
+import { CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
+import { buildRouteUrl, navigateTo } from '../router';
+import { startOscilloscopeLoop } from '../components/visualizer';
+import { showToast } from '../components/toast';
+import { appStore } from '../store/state';
+
+function esc(s: string): string {
+  return String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function formatPan(pan: number): string {
+  if (Math.abs(pan) < 0.08) return 'C';
+  const pct = Math.round(Math.abs(pan) * 100);
+  return pan < 0 ? `L${pct}` : `R${pct}`;
+}
+
+export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () => void {
+  const sharedMix = params.get('mix');
+  if (sharedMix) {
+    void appStore.applyMixFromParam(sharedMix).then((ok) => {
+      if (ok) showToast('已加载分享的专属声景混音配方 ✨', 'success');
+    });
+  }
+
+  root.innerHTML = `
+    <div class="page-head-row">
+      <div>
+        <h2 class="page-title">多轨声学混音台</h2>
+        <p class="page-desc">实时调节 10 组程序化声景与自定义录音的音量、立体声像（L/R）与空间暖度滤镜，打造专属背景音场。</p>
+      </div>
+      <div class="page-head-actions">
+        <button id="mixer-share-btn" class="btn btn-soft btn-sm" type="button">🔗 复制混音链接</button>
+        <button id="mixer-save-open" class="btn btn-primary btn-sm" type="button">＋ 保存为配方</button>
+      </div>
+    </div>
+
+    <!-- 保存配方抽屉 -->
+    <form id="mixer-save-form" class="surface-card inline-save-bar" hidden>
+      <input id="mixer-recipe-name" class="studio-input" type="text" placeholder="给这套混音起个名字，如：雨夜写代码..." maxlength="24" required />
+      <input id="mixer-recipe-tag" class="studio-input" style="max-width:160px;" type="text" placeholder="标签（如：专注）" maxlength="10" />
+      <button class="btn btn-primary btn-sm" type="submit">确认保存</button>
+      <button id="mixer-save-cancel" class="btn btn-ghost btn-sm" type="button">取消</button>
+    </form>
+
+    <!-- 实时示波器与主控总线 -->
+    <section class="surface-card monitor-deck" aria-label="实时声场监控与主控总线">
+      <div class="monitor-top">
+        <div class="monitor-meta">
+          <span class="mono-tag">LIVE ANALYSER · 60FPS</span>
+          <span id="mixer-db-readout" class="mono-num db-pill">-∞ dB</span>
+          <span id="mixer-active-count" class="mono-num">0 轨运行</span>
+        </div>
+        <div class="segmented-switch" role="group" aria-label="示波模式">
+          <button id="viz-wave-btn" class="seg-btn is-active" type="button">波形 Wave</button>
+          <button id="viz-spec-btn" class="seg-btn" type="button">频谱 Spec</button>
+        </div>
+      </div>
+
+      <div class="scope-frame">
+        <canvas id="mixer-scope-canvas" class="scope-canvas"></canvas>
+      </div>
+
+      <div class="master-bus-grid">
+        <div class="bus-control">
+          <div class="bus-label-row">
+            <label for="mixer-master-vol">主输出电平 Master</label>
+            <span id="mixer-master-val" class="mono-num">80%</span>
+          </div>
+          <input id="mixer-master-vol" class="studio-slider" type="range" min="0" max="100" value="80" />
+        </div>
+
+        <div class="bus-control">
+          <div class="bus-label-row">
+            <label for="mixer-warmth">空间暖度滤镜 Warmth EQ</label>
+            <span id="mixer-warmth-val" class="mono-num">通透</span>
+          </div>
+          <input id="mixer-warmth" class="studio-slider" type="range" min="0" max="100" value="0" />
+        </div>
+
+        <div class="bus-actions">
+          <button id="mixer-mute-btn" class="btn btn-outline btn-sm" type="button">🔇 静音 / 恢复</button>
+          <button id="mixer-clear-btn" class="btn btn-ghost btn-sm" type="button">清空全轨</button>
+          <button id="mixer-focus-btn" class="btn btn-soft btn-sm" type="button">⏱️ 专注定时</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 多轨推子矩阵 -->
+    <section class="mixer-channels-grid" id="mixer-channels-grid" aria-label="多轨声景推子列表"></section>
+  `;
+
+  const canvas = root.querySelector<HTMLCanvasElement>('#mixer-scope-canvas')!;
+  const dbEl = root.querySelector<HTMLSpanElement>('#mixer-db-readout')!;
+  const activeCountEl = root.querySelector<HTMLSpanElement>('#mixer-active-count')!;
+  const waveBtn = root.querySelector<HTMLButtonElement>('#viz-wave-btn')!;
+  const specBtn = root.querySelector<HTMLButtonElement>('#viz-spec-btn')!;
+  const masterSlider = root.querySelector<HTMLInputElement>('#mixer-master-vol')!;
+  const masterVal = root.querySelector<HTMLSpanElement>('#mixer-master-val')!;
+  const warmthSlider = root.querySelector<HTMLInputElement>('#mixer-warmth')!;
+  const warmthVal = root.querySelector<HTMLSpanElement>('#mixer-warmth-val')!;
+  const channelsGrid = root.querySelector<HTMLElement>('#mixer-channels-grid')!;
+  const saveForm = root.querySelector<HTMLFormElement>('#mixer-save-form')!;
+
+  const stopVisualizer = startOscilloscopeLoop(canvas, (dbText) => {
+    dbEl.textContent = dbText;
+  });
+
+  waveBtn.addEventListener('click', () => appStore.setVizMode('wave'));
+  specBtn.addEventListener('click', () => appStore.setVizMode('spectrum'));
+
+  masterSlider.addEventListener('input', () => {
+    appStore.setMasterVolume(Number(masterSlider.value) / 100);
+  });
+  warmthSlider.addEventListener('input', () => {
+    appStore.setWarmth(Number(warmthSlider.value) / 100);
+  });
+
+  root.querySelector('#mixer-mute-btn')!.addEventListener('click', () => {
+    void appStore.toggleMuteOrStartDefault();
+  });
+  root.querySelector('#mixer-clear-btn')!.addEventListener('click', () => appStore.clearAllTracks());
+  root.querySelector('#mixer-focus-btn')!.addEventListener('click', () => navigateTo('focus'));
+
+  root.querySelector('#mixer-share-btn')!.addEventListener('click', async () => {
+    const encoded = appStore.encodeCurrentMixParam();
+    if (!encoded) {
+      showToast('请先开启至少 1 条声轨再生成分享链接', 'error');
+      return;
+    }
+    const url = buildRouteUrl('mixer', { mix: encoded });
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('已复制当前混音直达链接，发给好友点开即听 🔗', 'success');
+    } catch {
+      showToast(url);
+    }
+  });
+
+  root.querySelector('#mixer-save-open')!.addEventListener('click', () => {
+    saveForm.hidden = !saveForm.hidden;
+    if (!saveForm.hidden) {
+      root.querySelector<HTMLInputElement>('#mixer-recipe-name')!.focus();
+    }
+  });
+  root.querySelector('#mixer-save-cancel')!.addEventListener('click', () => {
+    saveForm.hidden = true;
+  });
+  saveForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const nameInput = root.querySelector<HTMLInputElement>('#mixer-recipe-name')!;
+    const tagInput = root.querySelector<HTMLInputElement>('#mixer-recipe-tag')!;
+    const saved = appStore.saveCurrentMixAsRecipe(nameInput.value, tagInput.value);
+    if (saved) {
+      saveForm.reset();
+      saveForm.hidden = true;
+    }
+  });
+
+  const renderChannels = () => {
+    const tracks = appStore.getAllTracks();
+    const active = appStore.getActiveTracks();
+    activeCountEl.textContent = `${active.length} / ${tracks.length} 轨运行`;
+
+    waveBtn.classList.toggle('is-active', appStore.vizMode === 'wave');
+    specBtn.classList.toggle('is-active', appStore.vizMode === 'spectrum');
+
+    const mPct = Math.round(appStore.masterVolume * 100);
+    masterSlider.value = String(mPct);
+    masterVal.textContent = `${mPct}%`;
+
+    const wPct = Math.round(appStore.warmth * 100);
+    warmthSlider.value = String(wPct);
+    warmthVal.textContent = wPct < 15 ? '通透' : wPct < 60 ? `柔和 ${wPct}%` : `暖绒助眠 ${wPct}%`;
+
+    channelsGrid.innerHTML = tracks
+      .map((t) => {
+        const st = appStore.getTrackState(t.id);
+        const isSolo = appStore.soloTrackId === t.id;
+        const volPct = Math.round(st.volume * 100);
+        const panPct = Math.round(st.pan * 100);
+        const icon = TRACK_ICONS[t.id] || TRACK_ICONS.custom;
+
+        return `
+          <article class="surface-card channel-card ${st.active ? 'is-active' : ''}" data-channel-id="${esc(t.id)}">
+            <div class="channel-top">
+              <button class="channel-power-btn ${st.active ? 'is-on' : ''}" data-ch-toggle="${esc(t.id)}" type="button" title="开关此声轨">
+                <svg viewBox="0 0 18 18" width="18" height="18" fill="none">${icon}</svg>
+              </button>
+              <div class="channel-meta">
+                <div class="channel-name-row">
+                  <strong class="channel-name">${esc(t.name)}</strong>
+                  <span class="badge-pill badge-subtle">${CATEGORY_META[t.category].label}</span>
+                </div>
+                <div class="channel-sub">${esc(t.location)} · ${esc(t.weather)}</div>
+              </div>
+              <button
+                class="solo-btn ${isSolo ? 'is-solo' : ''}"
+                data-ch-solo="${esc(t.id)}"
+                type="button"
+                title="独奏试听 Solo"
+              >S</button>
+            </div>
+
+            <div class="channel-faders">
+              <div class="fader-row">
+                <span class="fader-tag">VOL</span>
+                <input class="studio-slider" data-ch-vol="${esc(t.id)}" type="range" min="0" max="100" value="${volPct}" />
+                <span class="mono-num fader-num">${st.active ? `${volPct}%` : 'OFF'}</span>
+              </div>
+              <div class="fader-row">
+                <span class="fader-tag">PAN</span>
+                <input class="studio-slider slider-pan" data-ch-pan="${esc(t.id)}" type="range" min="-100" max="100" value="${panPct}" />
+                <span class="mono-num fader-num">${formatPan(st.pan)}</span>
+              </div>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  };
+
+  channelsGrid.addEventListener('click', (e) => {
+    const toggleBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ch-toggle]');
+    if (toggleBtn) {
+      void appStore.toggleTrack(toggleBtn.dataset.chToggle!);
+      return;
+    }
+    const soloBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ch-solo]');
+    if (soloBtn) {
+      void appStore.toggleSolo(soloBtn.dataset.chSolo!);
+    }
+  });
+
+  channelsGrid.addEventListener('input', (e) => {
+    const el = e.target as HTMLInputElement;
+    if (el.dataset.chVol) {
+      void appStore.setTrackVolume(el.dataset.chVol, Number(el.value) / 100);
+    } else if (el.dataset.chPan) {
+      appStore.setTrackPan(el.dataset.chPan, Number(el.value) / 100);
+    }
+  });
+
+  renderChannels();
+  const unsub = appStore.subscribe(renderChannels);
+  return () => {
+    stopVisualizer();
+    unsub();
+  };
+}
