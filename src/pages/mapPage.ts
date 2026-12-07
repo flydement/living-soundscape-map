@@ -1,4 +1,6 @@
 import { CATEGORY_META, mapPointToGeoString, TRACK_ICONS } from '../data/soundscapes';
+import { downloadPostcardPng } from '../components/postcard';
+import { showToast } from '../components/toast';
 import { navigateTo } from '../router';
 import { appStore } from '../store/state';
 import type { SoundscapeTrack, TrackCategory } from '../types';
@@ -28,6 +30,7 @@ export function renderMapPage(root: HTMLElement): () => void {
       </div>
       <div class="page-head-actions">
         <div id="map-cat-pills" class="pill-group" role="group" aria-label="按声景类别筛选"></div>
+        <button id="map-random-mix" class="btn btn-soft btn-sm" type="button">🎲 随机灵感</button>
         <button id="map-go-collect" class="btn btn-primary btn-sm" type="button">🎙️ 收录新声景</button>
       </div>
     </div>
@@ -36,7 +39,7 @@ export function renderMapPage(root: HTMLElement): () => void {
       <!-- 左侧：互动矢量社区地图 -->
       <div class="surface-card map-card">
         <div class="map-card-bar">
-          <span class="mono-tag">ARCHIVE MAP · 10 内置地标</span>
+          <span class="mono-tag">ARCHIVE MAP · 12 内置地标</span>
           <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
         </div>
 
@@ -140,6 +143,9 @@ export function renderMapPage(root: HTMLElement): () => void {
 
   root.querySelector<HTMLButtonElement>('#map-go-collect')!.addEventListener('click', () => {
     navigateTo('collect');
+  });
+  root.querySelector<HTMLButtonElement>('#map-random-mix')!.addEventListener('click', () => {
+    void appStore.applyRandomInspirationMix();
   });
 
   const getVisibleTracks = (): SoundscapeTrack[] => {
@@ -255,7 +261,8 @@ export function renderMapPage(root: HTMLElement): () => void {
         <button id="insp-toggle-btn" class="btn ${st.active ? 'btn-accent-live' : 'btn-primary'}" type="button">
           ${st.active ? '❚❚ 暂停此声景' : '▶ 开启此声景'}
         </button>
-        <button id="insp-mixer-btn" class="btn btn-soft" type="button">🎚️ 去混音台精调</button>
+        <button id="insp-mixer-btn" class="btn btn-soft" type="button">🎚️ 去混音台</button>
+        <button id="insp-postcard-btn" class="btn btn-outline btn-sm" type="button">🖼️ 存明信片</button>
         ${
           selected.isCustom
             ? `<button id="insp-del-btn" class="btn btn-ghost btn-sm" type="button">🗑️ 移除地标</button>`
@@ -264,16 +271,37 @@ export function renderMapPage(root: HTMLElement): () => void {
       </div>
 
       <div class="inspector-foot-hint">
-        💡 提示：多个地标可以同时点亮叠加混音，或在地图空白处点击直接钉入你的新录音。
+        💡 提示：多个地标可同时点亮叠加混音，或在地图空白处点击直接钉入你的新录音。
       </div>
     `;
 
+    const currentTrack = selected;
     const trackId = selected.id;
     inspectorEl.querySelector<HTMLButtonElement>('#insp-toggle-btn')!.addEventListener('click', () => {
       void appStore.toggleTrack(trackId);
     });
     inspectorEl.querySelector<HTMLButtonElement>('#insp-mixer-btn')!.addEventListener('click', () => {
       navigateTo('mixer');
+    });
+    inspectorEl.querySelector<HTMLButtonElement>('#insp-postcard-btn')!.addEventListener('click', () => {
+      const activeList = appStore.getActiveTracks();
+      const tracksForCard =
+        activeList.length > 0
+          ? activeList.map((t) => ({
+              name: t.name,
+              volumePct: Math.round(appStore.getTrackState(t.id).volume * 100),
+            }))
+          : [{ name: currentTrack.name, volumePct: Math.round(st.volume * 100) }];
+      downloadPostcardPng({
+        title: currentTrack.name,
+        subtitle: `📍 ${currentTrack.location} · ${currentTrack.timeOfDay} ${currentTrack.weather}`,
+        coords: mapPointToGeoString(currentTrack.mapX, currentTrack.mapY),
+        quote: currentTrack.story,
+        badge: CATEGORY_META[currentTrack.category].label,
+        tracks: tracksForCard,
+        theme: appStore.theme,
+      });
+      showToast(`已生成「${currentTrack.name}」高清声景明信片 PNG 🖼️`, 'success');
     });
     inspectorEl.querySelector<HTMLInputElement>('#insp-vol')!.addEventListener('input', (e) => {
       const val = Number((e.currentTarget as HTMLInputElement).value);

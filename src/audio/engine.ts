@@ -28,6 +28,9 @@ export class SoundscapeAudioEngine {
   private ctx: AudioContext | null = null;
   private masterBus: GainNode | null = null;
   private warmthFilter: BiquadFilterNode | null = null;
+  private dryGain: GainNode | null = null;
+  private reverbConvolver: ConvolverNode | null = null;
+  private wetGain: GainNode | null = null;
   private masterGain: GainNode | null = null;
   private muteGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
@@ -40,6 +43,7 @@ export class SoundscapeAudioEngine {
 
   private masterVolume = 0.8;
   private warmthAmount = 0; // 0 (明亮通透 18kHz) .. 1 (温暖助眠 1.6kHz)
+  private reverbAmount = 0.18; // 0 (干声贴耳) .. 1 (空间大厅混响)
   private isMuted = false;
   private timeDomainBuffer: Uint8Array<ArrayBuffer> | null = null;
   private frequencyBuffer: Uint8Array<ArrayBuffer> | null = null;
@@ -62,6 +66,16 @@ export class SoundscapeAudioEngine {
       this.warmthFilter.frequency.value = this._warmthToHz(this.warmthAmount);
       this.warmthFilter.Q.value = 0.65;
 
+      // Parallel Dry / Wet Space Reverb Bus
+      this.dryGain = this.ctx.createGain();
+      this.dryGain.gain.value = 1.0 - this.reverbAmount * 0.25;
+
+      this.reverbConvolver = this.ctx.createConvolver();
+      this.reverbConvolver.buffer = this._createReverbImpulse(this.ctx, 2.2, 2.8);
+
+      this.wetGain = this.ctx.createGain();
+      this.wetGain.gain.value = this.reverbAmount * 0.55;
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.masterVolume;
 
@@ -80,7 +94,13 @@ export class SoundscapeAudioEngine {
       this.analyser.smoothingTimeConstant = 0.82;
 
       this.masterBus.connect(this.warmthFilter);
-      this.warmthFilter.connect(this.masterGain);
+      this.warmthFilter.connect(this.dryGain);
+      this.dryGain.connect(this.masterGain);
+
+      this.warmthFilter.connect(this.reverbConvolver);
+      this.reverbConvolver.connect(this.wetGain);
+      this.wetGain.connect(this.masterGain);
+
       this.masterGain.connect(this.muteGain);
       this.muteGain.connect(this.compressor);
       this.compressor.connect(this.analyser);
@@ -95,6 +115,19 @@ export class SoundscapeAudioEngine {
       await this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  private _createReverbImpulse(ctx: AudioContext, durationSec: number, decay: number): AudioBuffer {
+    const len = Math.floor(ctx.sampleRate * durationSec);
+    const buffer = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, decay);
+        data[i] = (Math.random() * 2 - 1) * env * 0.45;
+      }
+    }
+    return buffer;
   }
 
   private _warmthToHz(amount: number): number {
@@ -330,6 +363,15 @@ export class SoundscapeAudioEngine {
     }
   }
 
+  setReverb(amount: number): void {
+    this.reverbAmount = Math.max(0, Math.min(1, Number(amount) || 0));
+    if (this.ctx && this.dryGain && this.wetGain) {
+      const now = this.ctx.currentTime;
+      this.dryGain.gain.setTargetAtTime(1.0 - this.reverbAmount * 0.25, now, 0.1);
+      this.wetGain.gain.setTargetAtTime(this.reverbAmount * 0.55, now, 0.1);
+    }
+  }
+
   setMuted(muted: boolean): void {
     this.isMuted = Boolean(muted);
     if (this.ctx && this.muteGain) {
@@ -426,6 +468,10 @@ export class SoundscapeAudioEngine {
         return this._synthForestBreeze(dest);
       case 'vinyl-study':
         return this._synthVinylStudy(dest);
+      case 'temple-chime':
+        return this._synthTempleChime(dest);
+      case 'night-cat-purr':
+        return this._synthNightCatPurr(dest);
       default:
         return null;
     }
@@ -1270,6 +1316,144 @@ export class SoundscapeAudioEngine {
       if (dustTimer) window.clearTimeout(dustTimer);
       this._disposeNodes(nodes);
     };
+  }
+
+  /**
+   * 11. 古寺檐下铜铃与远风 — Gentle courtyard breeze + resonant bronze pentatonic wind chimes
+   */
+  private _synthTempleChime(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let chimeTimer: number | null = null;
+
+    // Soft courtyard air
+    const air = this._loopNoise('pink', 0.94);
+    const airBp = ctx.createBiquadFilter();
+    airBp.type = 'bandpass';
+    airBp.frequency.value = 520;
+    airBp.Q.value = 0.65;
+    const airGain = ctx.createGain();
+    airGain.gain.value = 0.14;
+    air.connect(airBp);
+    airBp.connect(airGain);
+    airGain.connect(dest);
+    air.start();
+    nodes.push(air, airBp, airGain);
+
+    // Pentatonic bronze bell overtones (D4, E4, G4, A4, B4, D5)
+    const scale = [293.66, 329.63, 392.0, 440.0, 493.88, 587.33];
+    const triggerChime = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const fundamental = scale[Math.floor(Math.random() * scale.length)];
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.55);
+      const out = pan || dest;
+      if (pan) pan.connect(dest);
+
+      // Bronze bell partials (fundamental + inharmonic metallic overtone)
+      [
+        { ratio: 1.0, gain: 0.055, decay: 3.4 },
+        { ratio: 2.02, gain: 0.022, decay: 2.1 },
+        { ratio: 3.16, gain: 0.01, decay: 1.3 },
+      ].forEach((p) => {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(fundamental * p.ratio, now);
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(p.gain, now + 0.012);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + p.decay);
+        osc.connect(env);
+        env.connect(out);
+        osc.start(now);
+        osc.stop(now + p.decay + 0.08);
+      });
+
+      chimeTimer = window.setTimeout(triggerChime, 3200 + Math.random() * 5400);
+    };
+    chimeTimer = window.setTimeout(triggerChime, 700);
+
+    return () => {
+      alive = false;
+      if (chimeTimer) window.clearTimeout(chimeTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 12. 窗台橘猫呼噜与轻雨 — Warm 26Hz rhythmic cat purr with natural inhale/exhale breath cycle
+   */
+  private _synthNightCatPurr(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+
+    // Purring core: warm low-passed brown noise + 52Hz body resonance modulated at ~25Hz
+    const purrNoise = this._loopNoise('brown', 0.85);
+    const purrLp = ctx.createBiquadFilter();
+    purrLp.type = 'lowpass';
+    purrLp.frequency.value = 185;
+    purrLp.Q.value = 1.4;
+
+    const purrTone = ctx.createOscillator();
+    purrTone.type = 'triangle';
+    purrTone.frequency.value = 52;
+    const purrToneGain = ctx.createGain();
+    purrToneGain.gain.value = 0.09;
+
+    const flutterGain = ctx.createGain();
+    flutterGain.gain.value = 0.28;
+
+    const purrLfo = ctx.createOscillator();
+    purrLfo.type = 'sine';
+    purrLfo.frequency.value = 25.5;
+    const purrLfoDepth = ctx.createGain();
+    purrLfoDepth.gain.value = 0.16;
+    purrLfo.connect(purrLfoDepth);
+    purrLfoDepth.connect(flutterGain.gain);
+
+    // Slow breathing envelope (~0.32Hz = 3.1s breath cycle)
+    const breathGain = ctx.createGain();
+    breathGain.gain.value = 0.55;
+    const breathLfo = ctx.createOscillator();
+    breathLfo.type = 'sine';
+    breathLfo.frequency.value = 0.32;
+    const breathDepth = ctx.createGain();
+    breathDepth.gain.value = 0.36;
+    breathLfo.connect(breathDepth);
+    breathDepth.connect(breathGain.gain);
+
+    purrNoise.connect(purrLp);
+    purrLp.connect(flutterGain);
+    purrTone.connect(purrToneGain);
+    purrToneGain.connect(flutterGain);
+    flutterGain.connect(breathGain);
+    breathGain.connect(dest);
+
+    purrNoise.start();
+    purrTone.start();
+    purrLfo.start();
+    breathLfo.start();
+
+    // Subtle soft window rain ambience behind the cat
+    const softRain = this._loopNoise('pink', 0.96);
+    const rainLp = ctx.createBiquadFilter();
+    rainLp.type = 'lowpass';
+    rainLp.frequency.value = 780;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.09;
+    softRain.connect(rainLp);
+    rainLp.connect(rainGain);
+    rainGain.connect(dest);
+    softRain.start();
+
+    nodes.push(
+      purrNoise, purrLp, purrTone, purrToneGain, flutterGain,
+      purrLfo, purrLfoDepth, breathGain, breathLfo, breathDepth,
+      softRain, rainLp, rainGain
+    );
+
+    return () => this._disposeNodes(nodes);
   }
 
   private _disposeNodes(nodes: AudioNode[]): void {

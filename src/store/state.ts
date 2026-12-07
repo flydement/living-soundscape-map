@@ -18,11 +18,18 @@ interface PersistedData {
   theme: ThemeMode;
   masterVolume: number;
   warmth: number;
+  reverb: number;
+  focusDate: string;
+  focusMinutesToday: number;
   savedRecipes: SceneRecipe[];
   customTracks: SoundscapeTrack[];
 }
 
 type Listener = () => void;
+
+function todayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
 
 class AppStore {
   readonly engine = new SoundscapeAudioEngine();
@@ -30,6 +37,9 @@ class AppStore {
   theme: ThemeMode = 'light';
   masterVolume = 0.8;
   warmth = 0; // 0..1
+  reverb = 0.18; // 0..1
+  focusDate = todayKey();
+  focusMinutesToday = 0;
   isMuted = false;
   vizMode: VisualizerMode = 'wave';
 
@@ -49,6 +59,7 @@ class AppStore {
   };
 
   private timerInterval: number | null = null;
+  private timerElapsedSec = 0;
   private listeners = new Set<Listener>();
 
   constructor() {
@@ -94,6 +105,7 @@ class AppStore {
     this.applyTheme(this.theme, false);
     this.engine.setMasterVolume(this.masterVolume);
     this.engine.setWarmth(this.warmth);
+    this.engine.setReverb(this.reverb);
 
     for (const ct of this.customTracks) {
       const blob = await getAudioBlob(ct.id);
@@ -188,6 +200,44 @@ class AppStore {
     this.engine.setWarmth(this.warmth);
     this._persist();
     this.emit();
+  }
+
+  setReverb(amount: number): void {
+    this.reverb = Math.max(0, Math.min(1, amount));
+    this.engine.setReverb(this.reverb);
+    this._persist();
+    this.emit();
+  }
+
+  async applyRandomInspirationMix(): Promise<void> {
+    const nature = BUILTIN_TRACKS.filter((t) => t.category === 'nature');
+    const indoor = BUILTIN_TRACKS.filter((t) => t.category === 'indoor');
+    const city = BUILTIN_TRACKS.filter((t) => t.category === 'city');
+
+    const pick = <T>(arr: T[]): T => arr[Math.floor(Math.random() * arr.length)];
+    const chosen = [pick(nature), pick(indoor), pick(city)];
+    const vols = [0.62, 0.48, 0.34];
+    const pans = [-0.32, 0.28, 0];
+
+    const mix: Record<string, number> = {};
+    const panMap: Record<string, number> = {};
+    chosen.forEach((t, idx) => {
+      mix[t.id] = vols[idx];
+      panMap[t.id] = pans[idx];
+    });
+
+    await this.applyRecipe({
+      id: `random-${Date.now()}`,
+      name: '随机灵感声景',
+      tag: '灵感混音',
+      desc: chosen.map((t) => t.shortName).join(' · '),
+      mix,
+      pans: panMap,
+    });
+    this.activePresetId = null;
+    this.selectedMapTrackId = chosen[0].id;
+    this.emit();
+    showToast(`🎲 随机灵感已启声：${chosen.map((t) => t.shortName).join(' + ')}`, 'success');
   }
 
   async toggleMuteOrStartDefault(): Promise<void> {
@@ -365,9 +415,20 @@ class AppStore {
       void this.applyRecipe(BUILTIN_PRESETS[0]);
     }
 
+    this.timerElapsedSec = 0;
     this.timerInterval = window.setInterval(() => {
       if (!this.timer.running) return;
       this.timer.remainingSeconds = Math.max(0, this.timer.remainingSeconds - 1);
+      this.timerElapsedSec += 1;
+      if (this.timerElapsedSec % 60 === 0) {
+        const key = todayKey();
+        if (this.focusDate !== key) {
+          this.focusDate = key;
+          this.focusMinutesToday = 0;
+        }
+        this.focusMinutesToday += 1;
+        this._persist();
+      }
 
       if (this.timer.remainingSeconds === 7 && !this.timer.fading) {
         this.timer.fading = true;
@@ -430,6 +491,7 @@ class AppStore {
           theme: this.theme,
           masterVolume: this.masterVolume,
           warmth: this.warmth,
+          reverb: this.reverb,
           savedRecipes: this.savedRecipes,
         },
       },
@@ -453,6 +515,9 @@ class AppStore {
     }
     if (typeof src.warmth === 'number') {
       this.setWarmth(src.warmth);
+    }
+    if (typeof src.reverb === 'number') {
+      this.setReverb(src.reverb);
     }
     this._persist();
     this.emit();
@@ -478,6 +543,12 @@ class AppStore {
         this.theme = parsed.theme === 'dark' ? 'dark' : 'light';
         this.masterVolume = typeof parsed.masterVolume === 'number' ? parsed.masterVolume : 0.8;
         this.warmth = typeof parsed.warmth === 'number' ? parsed.warmth : 0;
+        this.reverb = typeof parsed.reverb === 'number' ? parsed.reverb : 0.18;
+        const key = todayKey();
+        if (parsed.focusDate === key && typeof parsed.focusMinutesToday === 'number') {
+          this.focusDate = key;
+          this.focusMinutesToday = parsed.focusMinutesToday;
+        }
         this.savedRecipes = Array.isArray(parsed.savedRecipes) ? parsed.savedRecipes : [];
         this.customTracks = Array.isArray(parsed.customTracks) ? parsed.customTracks : [];
         return;
@@ -500,6 +571,9 @@ class AppStore {
       theme: this.theme,
       masterVolume: this.masterVolume,
       warmth: this.warmth,
+      reverb: this.reverb,
+      focusDate: this.focusDate,
+      focusMinutesToday: this.focusMinutesToday,
       savedRecipes: this.savedRecipes,
       customTracks: this.customTracks,
     };

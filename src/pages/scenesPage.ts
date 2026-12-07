@@ -1,8 +1,11 @@
 import { BUILTIN_PRESETS } from '../data/soundscapes';
 import { buildRouteUrl, navigateTo } from '../router';
+import { downloadPostcardPng } from '../components/postcard';
 import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
 import type { SceneRecipe } from '../types';
+
+const RECIPE_TAGS = ['全部', '深度专注', '自然放空', '独处疗愈', '助眠小憩'] as const;
 
 function esc(s: string): string {
   return String(s ?? '')
@@ -13,11 +16,13 @@ function esc(s: string): string {
 }
 
 export function renderScenesPage(root: HTMLElement): () => void {
+  let activeTag: string = '全部';
+
   root.innerHTML = `
     <div class="page-head-row">
       <div>
         <h2 class="page-title">场景配方与私人声景档案</h2>
-        <p class="page-desc">一键唤醒 6 组精选城市生活瞬间，管理你的个人混音配方与已收录的角落录音，并支持 JSON 跨设备备份。</p>
+        <p class="page-desc">一键唤醒 8 组精选城市生活瞬间，按心境筛选配方、导出声景明信片，并支持 JSON 跨设备备份。</p>
       </div>
       <div class="page-head-actions">
         <button id="scenes-export-btn" class="btn btn-outline btn-sm" type="button">💾 导出配方备份</button>
@@ -26,11 +31,11 @@ export function renderScenesPage(root: HTMLElement): () => void {
       </div>
     </div>
 
-    <!-- 内置 6 组精选配方 -->
+    <!-- 内置 8 组精选配方 -->
     <section class="section-block">
       <div class="section-subhead">
-        <h3>✨ 策展生活场景配方（6 组）</h3>
-        <span class="mono-num">一键多轨联动</span>
+        <h3>✨ 策展生活场景配方（8 组）</h3>
+        <div id="recipe-tag-filters" class="pill-group" role="tablist" aria-label="配方心境筛选"></div>
       </div>
       <div id="builtin-recipes-grid" class="recipes-grid"></div>
     </section>
@@ -60,6 +65,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
     </section>
   `;
 
+  const tagFilterEl = root.querySelector<HTMLDivElement>('#recipe-tag-filters')!;
   const builtinGrid = root.querySelector<HTMLDivElement>('#builtin-recipes-grid')!;
   const userGrid = root.querySelector<HTMLDivElement>('#user-recipes-grid')!;
   const customGrid = root.querySelector<HTMLDivElement>('#custom-tracks-grid')!;
@@ -96,6 +102,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
             ${isActive ? '重新加载' : '▶ 一键启声'}
           </button>
           <button class="btn btn-soft btn-sm" data-share-recipe="${esc(r.id)}" type="button">🔗 分享</button>
+          <button class="btn btn-outline btn-sm" data-postcard-recipe="${esc(r.id)}" type="button" title="导出高清声景明信片 PNG">🖼️ 明信片</button>
           ${
             r.isCustom
               ? `<button class="btn btn-ghost btn-sm" data-del-recipe="${esc(r.id)}" type="button">删除</button>`
@@ -107,7 +114,22 @@ export function renderScenesPage(root: HTMLElement): () => void {
   };
 
   const sync = () => {
-    builtinGrid.innerHTML = BUILTIN_PRESETS.map(renderRecipeCard).join('');
+    tagFilterEl.innerHTML = RECIPE_TAGS.map(
+      (tag) => `
+        <button
+          class="filter-pill ${activeTag === tag ? 'is-active' : ''}"
+          data-recipe-tag="${tag}"
+          type="button"
+        >${tag}</button>
+      `
+    ).join('');
+
+    const filteredBuiltins =
+      activeTag === '全部'
+        ? BUILTIN_PRESETS
+        : BUILTIN_PRESETS.filter((r) => r.tag === activeTag);
+
+    builtinGrid.innerHTML = filteredBuiltins.map(renderRecipeCard).join('');
 
     if (appStore.savedRecipes.length === 0) {
       userGrid.innerHTML = `
@@ -153,6 +175,14 @@ export function renderScenesPage(root: HTMLElement): () => void {
 
   root.addEventListener('click', async (e) => {
     const target = e.target as HTMLElement;
+
+    const tagBtn = target.closest<HTMLButtonElement>('[data-recipe-tag]');
+    if (tagBtn) {
+      activeTag = tagBtn.dataset.recipeTag || '全部';
+      sync();
+      return;
+    }
+
     const applyBtn = target.closest<HTMLButtonElement>('[data-apply-recipe]');
     if (applyBtn) {
       const id = applyBtn.dataset.applyRecipe!;
@@ -181,6 +211,29 @@ export function renderScenesPage(root: HTMLElement): () => void {
         } catch {
           showToast(url);
         }
+      }
+      return;
+    }
+
+    const postcardBtn = target.closest<HTMLButtonElement>('[data-postcard-recipe]');
+    if (postcardBtn) {
+      const id = postcardBtn.dataset.postcardRecipe!;
+      const all = [...BUILTIN_PRESETS, ...appStore.savedRecipes];
+      const found = all.find((r) => r.id === id);
+      if (found) {
+        downloadPostcardPng({
+          title: found.name,
+          subtitle: `策展生活场景配方 · ${Object.keys(found.mix).length} 轨精调`,
+          coords: 'CURATED SOUNDSCAPE RECIPE',
+          quote: found.desc,
+          badge: found.tag || '场景配方',
+          tracks: Object.entries(found.mix).map(([k, v]) => ({
+            name: appStore.getTrackById(k)?.shortName ?? k,
+            volumePct: Math.round(v * 100),
+          })),
+          theme: appStore.theme,
+        });
+        showToast(`🖼️ 已下载「${found.name}」高清明信片`, 'success');
       }
       return;
     }
@@ -256,3 +309,4 @@ export function renderScenesPage(root: HTMLElement): () => void {
   sync();
   return appStore.subscribe(sync);
 }
+

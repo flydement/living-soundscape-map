@@ -29,6 +29,10 @@ export const TRACK_ICONS: Record<string, string> = {
     '<path d="M9 3L4.5 10.5h9L9 3Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 7.5L5.2 13.5h7.6L9 7.5ZM9 13.5V16" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
   'vinyl-study':
     '<circle cx="9" cy="9" r="6.2" stroke="currentColor" stroke-width="1.4"/><circle cx="9" cy="9" r="2.2" stroke="currentColor" stroke-width="1.3"/><circle cx="9" cy="9" r="0.6" fill="currentColor"/>',
+  'temple-chime':
+    '<path d="M9 2.5v2.2M5.2 10.5C5.2 7.2 6.8 5 9 5s3.8 2.2 3.8 5.5H5.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 10.5v3.8M7.5 14.3h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  'night-cat-purr':
+    '<path d="M4.5 7.5L5.8 3.8l2.5 2.2h1.4l2.5-2.2 1.3 3.7a4.6 4.6 0 1 1-9 0Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><circle cx="7.4" cy="9.4" r="0.7" fill="currentColor"/><circle cx="10.6" cy="9.4" r="0.7" fill="currentColor"/>',
   custom:
     '<circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.45"/><circle cx="9" cy="9" r="1.8" fill="currentColor"/><path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>',
 };
@@ -179,9 +183,39 @@ export const BUILTIN_TRACKS: SoundscapeTrack[] = [
     weather: '微雨室内',
     story: '唱针轻落黑胶沟槽，柔和的模拟炒豆声与温暖低频底噪交织，让人一秒沉入深度阅读与写作的心流。',
     mapX: 604,
-    mapY: 410,
+    mapY: 404,
     defaultVolume: 0.5,
     defaultPan: 0,
+    isCustom: false,
+  },
+  {
+    id: 'temple-chime',
+    name: '古寺檐下铜铃与远风',
+    shortName: '檐下铜铃',
+    category: 'nature',
+    location: '北巷古刹 · 银杏飞檐',
+    timeOfDay: '08:20',
+    weather: '晴朗微风',
+    story: '晨风拂过老飞檐，青铜风铃发出清越绵长的泛音，余韵在静谧院落里缓缓散开，心也跟着沉静下来。',
+    mapX: 368,
+    mapY: 158,
+    defaultVolume: 0.52,
+    defaultPan: -0.18,
+    isCustom: false,
+  },
+  {
+    id: 'night-cat-purr',
+    name: '窗台橘猫呼噜与轻雨',
+    shortName: '橘猫呼噜',
+    category: 'indoor',
+    location: '老巷阁楼 · 暖灯飘窗',
+    timeOfDay: '23:05',
+    weather: '暖灯室内',
+    story: '蜷在毛毯上的大橘发出均匀温热的低频呼噜声，一呼一吸像一只微型白噪音发动机，把焦虑悄悄抚平。',
+    mapX: 254,
+    mapY: 196,
+    defaultVolume: 0.62,
+    defaultPan: 0.12,
     isCustom: false,
   },
 ];
@@ -202,7 +236,7 @@ export const BUILTIN_PRESETS: SceneRecipe[] = [
   {
     id: 'vinyl-deep-work',
     name: '黑胶自习室',
-    tag: '心流阅读',
+    tag: '深度专注',
     desc: '黑胶底噪 · 旧馆钟摆 · 屋檐细雨',
     mix: {
       'vinyl-study': 0.62,
@@ -212,9 +246,33 @@ export const BUILTIN_PRESETS: SceneRecipe[] = [
     pans: { 'vinyl-study': 0, 'library-clock': 0.35, 'balcony-rain': -0.4 },
   },
   {
+    id: 'temple-zen',
+    name: '古寺禅茶',
+    tag: '自然放空',
+    desc: '檐下铜铃 · 林间晨风 · 清溪江浪',
+    mix: {
+      'temple-chime': 0.56,
+      'forest-breeze': 0.52,
+      'dusk-river': 0.3,
+    },
+    pans: { 'temple-chime': -0.25, 'forest-breeze': 0.25, 'dusk-river': 0 },
+  },
+  {
+    id: 'cat-nap-rain',
+    name: '猫窝冬眠',
+    tag: '助眠小憩',
+    desc: '橘猫呼噜 · 阳台雨声 · 冬夜炉火',
+    mix: {
+      'night-cat-purr': 0.66,
+      'balcony-rain': 0.46,
+      'winter-hearth': 0.34,
+    },
+    pans: { 'night-cat-purr': 0.15, 'balcony-rain': -0.35, 'winter-hearth': 0.25 },
+  },
+  {
     id: 'sunday-morning',
     name: '周日赖床',
-    tag: '松弛慢醒',
+    tag: '独处疗愈',
     desc: '早市蒸汽 · 林间晨风 · 屋檐细雨',
     mix: {
       'breakfast-steam': 0.56,

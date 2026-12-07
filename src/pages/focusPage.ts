@@ -11,26 +11,42 @@ function formatClock(sec: number): string {
 
 export function renderFocusPage(root: HTMLElement): () => void {
   let selectedMode: 'focus' | 'sleep' = appStore.timer.mode || 'focus';
+  let breathEnabled = false;
+  let breathTimer = 0;
+  let breathStartTs = 0;
 
   root.innerHTML = `
     <div class="page-head-row">
       <div>
         <h2 class="page-title">专注与助眠声场室</h2>
-        <p class="page-desc">屏蔽多余控件的极简呼吸空间。定时结束前 7 秒自动执行平滑淡出，不惊扰你的心流或浅眠。</p>
+        <p class="page-desc">屏蔽多余控件的极简呼吸空间。支持 4-4-6 节拍呼吸引导与全屏沉浸模式，定时结束前 7 秒平滑淡出。</p>
       </div>
-      <div class="segmented-switch" role="group" aria-label="定时模式">
-        <button id="mode-focus-btn" class="seg-btn ${selectedMode === 'focus' ? 'is-active' : ''}" type="button">🍅 番茄专注</button>
-        <button id="mode-sleep-btn" class="seg-btn ${selectedMode === 'sleep' ? 'is-active' : ''}" type="button">🌙 助眠渐隐</button>
+      <div class="page-head-actions">
+        <span id="focus-today-stat" class="focus-today-stat mono-num">今日已沉淀 0 分钟</span>
+        <div class="segmented-switch" role="group" aria-label="定时模式">
+          <button id="mode-focus-btn" class="seg-btn ${selectedMode === 'focus' ? 'is-active' : ''}" type="button">🍅 番茄专注</button>
+          <button id="mode-sleep-btn" class="seg-btn ${selectedMode === 'sleep' ? 'is-active' : ''}" type="button">🌙 助眠渐隐</button>
+        </div>
       </div>
     </div>
 
     <div class="surface-card focus-sanctuary">
+      <div class="focus-utility-row">
+        <button id="focus-breath-btn" class="filter-pill" type="button">🫁 4-4-6 呼吸引导</button>
+        <button id="focus-fullscreen-btn" class="filter-pill" type="button">⛶ 沉浸全屏</button>
+      </div>
+
       <div class="focus-orb-stage">
         <canvas id="focus-orb-canvas" width="260" height="260" aria-label="声场呼吸光环"></canvas>
         <div class="focus-clock-overlay">
           <div id="focus-clock-digits" class="focus-digits">00:00</div>
           <div id="focus-clock-state" class="focus-substate">选择时长开始计时</div>
         </div>
+      </div>
+
+      <div id="breath-guide-pill" class="breath-guide-pill" hidden>
+        <span id="breath-phase-dot" class="status-led is-live"></span>
+        <span id="breath-phase-text">吸气 Inhale · 4s</span>
       </div>
 
       <div class="focus-presets-row" role="group" aria-label="快捷计时">
@@ -62,8 +78,62 @@ export function renderFocusPage(root: HTMLElement): () => void {
   const modeFocusBtn = root.querySelector<HTMLButtonElement>('#mode-focus-btn')!;
   const modeSleepBtn = root.querySelector<HTMLButtonElement>('#mode-sleep-btn')!;
   const sceneChipsEl = root.querySelector<HTMLDivElement>('#focus-scene-chips')!;
+  const todayStatEl = root.querySelector<HTMLSpanElement>('#focus-today-stat')!;
+  const breathBtn = root.querySelector<HTMLButtonElement>('#focus-breath-btn')!;
+  const breathPill = root.querySelector<HTMLDivElement>('#breath-guide-pill')!;
+  const breathText = root.querySelector<HTMLSpanElement>('#breath-phase-text')!;
+  const fullscreenBtn = root.querySelector<HTMLButtonElement>('#focus-fullscreen-btn')!;
 
   const stopOrb = startFocusOrbLoop(orbCanvas);
+
+  // 4-4-6 呼吸引导（14 秒一周期：吸气 4s -> 屏息 4s -> 呼气 6s）
+  const updateBreathPrompt = () => {
+    const elapsed = ((Date.now() - breathStartTs) / 1000) % 14;
+    if (elapsed < 4) {
+      const rem = Math.ceil(4 - elapsed);
+      breathText.textContent = `缓缓吸气 Inhale · ${rem}s`;
+    } else if (elapsed < 8) {
+      const rem = Math.ceil(8 - elapsed);
+      breathText.textContent = `轻柔屏息 Hold · ${rem}s`;
+    } else {
+      const rem = Math.ceil(14 - elapsed);
+      breathText.textContent = `彻底呼气 Exhale · ${rem}s`;
+    }
+  };
+
+  breathBtn.addEventListener('click', () => {
+    breathEnabled = !breathEnabled;
+    breathBtn.classList.toggle('is-active', breathEnabled);
+    breathPill.hidden = !breathEnabled;
+    if (breathEnabled) {
+      breathStartTs = Date.now();
+      updateBreathPrompt();
+      breathTimer = window.setInterval(updateBreathPrompt, 200);
+      showToast('已开启 4-4-6 放松呼吸节拍 🫁');
+    } else if (breathTimer) {
+      window.clearInterval(breathTimer);
+      breathTimer = 0;
+    }
+  });
+
+  const syncFullscreenBtn = () => {
+    const isFs = Boolean(document.fullscreenElement);
+    fullscreenBtn.classList.toggle('is-active', isFs);
+    fullscreenBtn.textContent = isFs ? '✕ 退出全屏' : '⛶ 沉浸全屏';
+  };
+
+  fullscreenBtn.addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      showToast('当前环境不支持全屏 API，可按 F11 切换', 'error');
+    }
+  });
+  document.addEventListener('fullscreenchange', syncFullscreenBtn);
 
   modeFocusBtn.addEventListener('click', () => {
     selectedMode = 'focus';
@@ -76,9 +146,9 @@ export function renderFocusPage(root: HTMLElement): () => void {
     selectedMode = 'sleep';
     modeSleepBtn.classList.add('is-active');
     modeFocusBtn.classList.remove('is-active');
-    // 助眠模式自动开启柔和空间暖度低通滤镜
     appStore.setWarmth(0.62);
-    showToast('已自动柔化高频（暖绒助眠滤镜 62%）🌙');
+    appStore.setReverb(0.32);
+    showToast('已自动柔化高频（暖绒滤镜 62% · 微润混响）🌙');
   });
 
   root.querySelectorAll<HTMLButtonElement>('[data-mins]').forEach((btn) => {
@@ -110,6 +180,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
     const t = appStore.timer;
     digitsEl.textContent = t.running ? formatClock(t.remainingSeconds) : '00:00';
     stopBtn.disabled = !t.running;
+    todayStatEl.textContent = `今日已沉淀 ${appStore.focusMinutesToday} 分钟`;
 
     if (t.fading) {
       stateEl.textContent = '结束前 7 秒 · 声景正在温柔淡出…';
@@ -134,9 +205,13 @@ export function renderFocusPage(root: HTMLElement): () => void {
   };
 
   sync();
+  syncFullscreenBtn();
   const unsub = appStore.subscribe(sync);
   return () => {
     stopOrb();
     unsub();
+    if (breathTimer) window.clearInterval(breathTimer);
+    document.removeEventListener('fullscreenchange', syncFullscreenBtn);
   };
 }
+

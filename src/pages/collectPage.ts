@@ -78,7 +78,11 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
 
         <!-- 试听区 -->
         <div id="preview-box" class="preview-strip" hidden>
-          <div class="mono-tag" style="margin-bottom:8px;">声样试听 · 可循环入轨</div>
+          <div class="bus-label-row" style="margin-bottom:8px;">
+            <span class="mono-tag">声样波形预览 · 可循环入轨</span>
+            <span id="preview-duration" class="mono-num"></span>
+          </div>
+          <canvas id="collect-waveform-canvas" class="collect-waveform-canvas" height="60"></canvas>
           <audio id="preview-audio" controls style="width:100%;"></audio>
         </div>
 
@@ -168,11 +172,61 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
   const dropzone = root.querySelector<HTMLLabelElement>('#audio-dropzone')!;
   const previewBox = root.querySelector<HTMLDivElement>('#preview-box')!;
   const previewAudio = root.querySelector<HTMLAudioElement>('#preview-audio')!;
+  const previewDuration = root.querySelector<HTMLSpanElement>('#preview-duration')!;
+  const waveformCanvas = root.querySelector<HTMLCanvasElement>('#collect-waveform-canvas')!;
   const submitBtn = root.querySelector<HTMLButtonElement>('#btn-submit-collect')!;
   const formError = root.querySelector<HTMLDivElement>('#form-error-banner')!;
   const miniSvg = root.querySelector<SVGSVGElement>('#mini-map-picker')!;
   const miniMarker = root.querySelector<SVGGElement>('#mini-pin-marker')!;
   const coordsText = root.querySelector<HTMLSpanElement>('#collect-coords-text')!;
+
+  const drawWaveformPreview = async (blob: Blob) => {
+    const AudioCtx =
+      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const decodeCtx = new AudioCtx();
+    try {
+      const arrayBuf = await blob.arrayBuffer();
+      const audioBuf = await decodeCtx.decodeAudioData(arrayBuf);
+      previewDuration.textContent = `${audioBuf.duration.toFixed(1)}s · ${audioBuf.sampleRate / 1000}kHz`;
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cssW = waveformCanvas.clientWidth || 380;
+      const cssH = 60;
+      waveformCanvas.width = Math.floor(cssW * dpr);
+      waveformCanvas.height = Math.floor(cssH * dpr);
+      const ctx = waveformCanvas.getContext('2d')!;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const channel = audioBuf.getChannelData(0);
+      const bars = 68;
+      const step = Math.max(1, Math.floor(channel.length / bars));
+      const barW = Math.max(2, (cssW - (bars - 1) * 2) / bars);
+      const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#0f766e';
+
+      for (let i = 0; i < bars; i++) {
+        let peak = 0;
+        const start = i * step;
+        const end = Math.min(channel.length, start + step);
+        for (let j = start; j < end; j++) {
+          const v = Math.abs(channel[j]);
+          if (v > peak) peak = v;
+        }
+        const h = Math.max(4, Math.min(cssH - 6, peak * (cssH - 6) * 1.15));
+        const x = i * (barW + 2);
+        const y = (cssH - h) / 2;
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = 0.4 + Math.min(0.6, peak * 0.9);
+        ctx.fillRect(x, y, barW, h);
+      }
+      ctx.globalAlpha = 1;
+    } catch {
+      previewDuration.textContent = '已就绪';
+    } finally {
+      void decodeCtx.close();
+    }
+  };
 
   const setCapturedAudio = (blob: Blob | null) => {
     if (previewUrl) {
@@ -185,8 +239,10 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
       previewAudio.src = previewUrl;
       previewBox.hidden = false;
       submitBtn.disabled = false;
+      void drawWaveformPreview(blob);
     } else {
       previewAudio.removeAttribute('src');
+      previewDuration.textContent = '';
       previewBox.hidden = true;
       submitBtn.disabled = true;
     }

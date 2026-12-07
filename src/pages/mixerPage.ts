@@ -1,6 +1,7 @@
 import { CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
 import { buildRouteUrl, navigateTo } from '../router';
 import { startOscilloscopeLoop } from '../components/visualizer';
+import { downloadPostcardPng } from '../components/postcard';
 import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
 
@@ -19,6 +20,8 @@ function formatPan(pan: number): string {
 }
 
 export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () => void {
+  let activeOnly = false;
+
   const sharedMix = params.get('mix');
   if (sharedMix) {
     void appStore.applyMixFromParam(sharedMix).then((ok) => {
@@ -30,9 +33,11 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     <div class="page-head-row">
       <div>
         <h2 class="page-title">多轨声学混音台</h2>
-        <p class="page-desc">实时调节 10 组程序化声景与自定义录音的音量、立体声像（L/R）与空间暖度滤镜，打造专属背景音场。</p>
+        <p class="page-desc">实时调节 12 组程序化声景与自定义录音的音量、立体声像（L/R）、空间暖度与自然混响，打造专属背景音场。</p>
       </div>
       <div class="page-head-actions">
+        <button id="mixer-random-btn" class="btn btn-outline btn-sm" type="button">🎲 随机灵感</button>
+        <button id="mixer-postcard-btn" class="btn btn-outline btn-sm" type="button">🖼️ 存明信片</button>
         <button id="mixer-share-btn" class="btn btn-soft btn-sm" type="button">🔗 复制混音链接</button>
         <button id="mixer-save-open" class="btn btn-primary btn-sm" type="button">＋ 保存为配方</button>
       </div>
@@ -54,9 +59,12 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
           <span id="mixer-db-readout" class="mono-num db-pill">-∞ dB</span>
           <span id="mixer-active-count" class="mono-num">0 轨运行</span>
         </div>
-        <div class="segmented-switch" role="group" aria-label="示波模式">
-          <button id="viz-wave-btn" class="seg-btn is-active" type="button">波形 Wave</button>
-          <button id="viz-spec-btn" class="seg-btn" type="button">频谱 Spec</button>
+        <div class="monitor-tools">
+          <button id="mixer-active-only-btn" class="filter-pill" type="button">仅看运行中</button>
+          <div class="segmented-switch" role="group" aria-label="示波模式">
+            <button id="viz-wave-btn" class="seg-btn is-active" type="button">波形 Wave</button>
+            <button id="viz-spec-btn" class="seg-btn" type="button">频谱 Spec</button>
+          </div>
         </div>
       </div>
 
@@ -81,6 +89,14 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
           <input id="mixer-warmth" class="studio-slider" type="range" min="0" max="100" value="0" />
         </div>
 
+        <div class="bus-control">
+          <div class="bus-label-row">
+            <label for="mixer-reverb">空间混响 Space Reverb</label>
+            <span id="mixer-reverb-val" class="mono-num">微润 18%</span>
+          </div>
+          <input id="mixer-reverb" class="studio-slider" type="range" min="0" max="100" value="18" />
+        </div>
+
         <div class="bus-actions">
           <button id="mixer-mute-btn" class="btn btn-outline btn-sm" type="button">🔇 静音 / 恢复</button>
           <button id="mixer-clear-btn" class="btn btn-ghost btn-sm" type="button">清空全轨</button>
@@ -96,12 +112,15 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   const canvas = root.querySelector<HTMLCanvasElement>('#mixer-scope-canvas')!;
   const dbEl = root.querySelector<HTMLSpanElement>('#mixer-db-readout')!;
   const activeCountEl = root.querySelector<HTMLSpanElement>('#mixer-active-count')!;
+  const activeOnlyBtn = root.querySelector<HTMLButtonElement>('#mixer-active-only-btn')!;
   const waveBtn = root.querySelector<HTMLButtonElement>('#viz-wave-btn')!;
   const specBtn = root.querySelector<HTMLButtonElement>('#viz-spec-btn')!;
   const masterSlider = root.querySelector<HTMLInputElement>('#mixer-master-vol')!;
   const masterVal = root.querySelector<HTMLSpanElement>('#mixer-master-val')!;
   const warmthSlider = root.querySelector<HTMLInputElement>('#mixer-warmth')!;
   const warmthVal = root.querySelector<HTMLSpanElement>('#mixer-warmth-val')!;
+  const reverbSlider = root.querySelector<HTMLInputElement>('#mixer-reverb')!;
+  const reverbVal = root.querySelector<HTMLSpanElement>('#mixer-reverb-val')!;
   const channelsGrid = root.querySelector<HTMLElement>('#mixer-channels-grid')!;
   const saveForm = root.querySelector<HTMLFormElement>('#mixer-save-form')!;
 
@@ -117,6 +136,35 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   });
   warmthSlider.addEventListener('input', () => {
     appStore.setWarmth(Number(warmthSlider.value) / 100);
+  });
+  reverbSlider.addEventListener('input', () => {
+    appStore.setReverb(Number(reverbSlider.value) / 100);
+  });
+
+  root.querySelector('#mixer-random-btn')!.addEventListener('click', () => {
+    void appStore.applyRandomInspirationMix();
+  });
+
+  root.querySelector('#mixer-postcard-btn')!.addEventListener('click', () => {
+    const active = appStore.getActiveTracks();
+    if (active.length === 0) {
+      showToast('请先开启至少 1 条声轨再生成混音明信片', 'error');
+      return;
+    }
+    const primary = active[0];
+    downloadPostcardPng({
+      title: active.length === 1 ? primary.name : `${primary.shortName} · 多轨私享混音`,
+      subtitle: `${active.length} 轨立体声场 · 混响 ${Math.round(appStore.reverb * 100)}%`,
+      coords: 'LIVE MIX STUDIO · 60FPS',
+      quote: primary.story,
+      badge: '多轨混音配方',
+      tracks: active.map((t) => ({
+        name: t.shortName,
+        volumePct: Math.round(appStore.getTrackState(t.id).volume * 100),
+      })),
+      theme: appStore.theme,
+    });
+    showToast('🖼️ 已生成并下载当前混音明信片 PNG', 'success');
   });
 
   root.querySelector('#mixer-mute-btn')!.addEventListener('click', () => {
@@ -164,6 +212,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     const tracks = appStore.getAllTracks();
     const active = appStore.getActiveTracks();
     activeCountEl.textContent = `${active.length} / ${tracks.length} 轨运行`;
+    activeOnlyBtn.classList.toggle('is-active', activeOnly);
 
     waveBtn.classList.toggle('is-active', appStore.vizMode === 'wave');
     specBtn.classList.toggle('is-active', appStore.vizMode === 'spectrum');
@@ -176,7 +225,26 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     warmthSlider.value = String(wPct);
     warmthVal.textContent = wPct < 15 ? '通透' : wPct < 60 ? `柔和 ${wPct}%` : `暖绒助眠 ${wPct}%`;
 
-    channelsGrid.innerHTML = tracks
+    const rPct = Math.round(appStore.reverb * 100);
+    reverbSlider.value = String(rPct);
+    reverbVal.textContent = rPct < 6 ? '干声' : rPct < 45 ? `微润 ${rPct}%` : `大厅回响 ${rPct}%`;
+
+    const visibleTracks = activeOnly ? tracks.filter((t) => appStore.getTrackState(t.id).active) : tracks;
+
+    if (visibleTracks.length === 0) {
+      channelsGrid.innerHTML = `
+        <div class="surface-card empty-block" style="grid-column:1 / -1;">
+          <p style="margin:0 0 12px;">当前没有运行中的声轨。可以点击下方按钮随机组合灵感，或关闭「仅看运行中」查看全部 12 轨。</p>
+          <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+            <button id="empty-random-mix" class="btn btn-primary btn-sm" type="button">🎲 随机灵感混音</button>
+            <button id="empty-show-all" class="btn btn-outline btn-sm" type="button">显示全部声轨</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    channelsGrid.innerHTML = visibleTracks
       .map((t) => {
         const st = appStore.getTrackState(t.id);
         const isSolo = appStore.soloTrackId === t.id;
@@ -214,7 +282,12 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
               <div class="fader-row">
                 <span class="fader-tag">PAN</span>
                 <input class="studio-slider slider-pan" data-ch-pan="${esc(t.id)}" type="range" min="-100" max="100" value="${panPct}" />
-                <span class="mono-num fader-num">${formatPan(st.pan)}</span>
+                <button
+                  class="pan-reset-btn mono-num fader-num"
+                  data-ch-pan-reset="${esc(t.id)}"
+                  type="button"
+                  title="点击将声像回中 (C)"
+                >${formatPan(st.pan)}</button>
               </div>
             </div>
           </article>
@@ -223,15 +296,36 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
       .join('');
   };
 
+  activeOnlyBtn.addEventListener('click', () => {
+    activeOnly = !activeOnly;
+    renderChannels();
+  });
+
   channelsGrid.addEventListener('click', (e) => {
-    const toggleBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ch-toggle]');
+    const target = e.target as HTMLElement;
+    if (target.closest('#empty-random-mix')) {
+      void appStore.applyRandomInspirationMix();
+      return;
+    }
+    if (target.closest('#empty-show-all')) {
+      activeOnly = false;
+      renderChannels();
+      return;
+    }
+    const toggleBtn = target.closest<HTMLButtonElement>('[data-ch-toggle]');
     if (toggleBtn) {
       void appStore.toggleTrack(toggleBtn.dataset.chToggle!);
       return;
     }
-    const soloBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ch-solo]');
+    const soloBtn = target.closest<HTMLButtonElement>('[data-ch-solo]');
     if (soloBtn) {
       void appStore.toggleSolo(soloBtn.dataset.chSolo!);
+      return;
+    }
+    const panResetBtn = target.closest<HTMLButtonElement>('[data-ch-pan-reset]');
+    if (panResetBtn) {
+      appStore.setTrackPan(panResetBtn.dataset.chPanReset!, 0);
+      showToast('立体声像已回中 (C)');
     }
   });
 
@@ -251,3 +345,4 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     unsub();
   };
 }
+
