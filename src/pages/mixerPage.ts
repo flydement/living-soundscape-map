@@ -1,4 +1,4 @@
-import { CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
+import { BUILTIN_TRACKS, CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
 import { buildRouteUrl, navigateTo } from '../router';
 import { startOscilloscopeLoop } from '../components/visualizer';
 import { downloadPostcardPng } from '../components/postcard';
@@ -33,7 +33,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     <div class="page-head-row">
       <div>
         <h2 class="page-title">多轨声学混音台</h2>
-        <p class="page-desc">实时调节 12 组程序化声景与自定义录音的音量、立体声像（L/R）、空间暖度与自然混响，打造专属背景音场。</p>
+        <p class="page-desc">实时调节 ${BUILTIN_TRACKS.length} 组程序化声景与自定义录音的音量、立体声像（L/R）、空间暖度与自然混响，打造专属背景音场。</p>
       </div>
       <div class="page-head-actions">
         <button id="mixer-random-btn" class="btn btn-outline btn-sm" type="button">🎲 随机灵感</button>
@@ -208,6 +208,8 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     }
   });
 
+  let renderedTrackKey = '';
+
   const renderChannels = () => {
     const tracks = appStore.getAllTracks();
     const active = appStore.getActiveTracks();
@@ -218,23 +220,24 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     specBtn.classList.toggle('is-active', appStore.vizMode === 'spectrum');
 
     const mPct = Math.round(appStore.masterVolume * 100);
-    masterSlider.value = String(mPct);
+    if (document.activeElement !== masterSlider) masterSlider.value = String(mPct);
     masterVal.textContent = `${mPct}%`;
 
     const wPct = Math.round(appStore.warmth * 100);
-    warmthSlider.value = String(wPct);
+    if (document.activeElement !== warmthSlider) warmthSlider.value = String(wPct);
     warmthVal.textContent = wPct < 15 ? '通透' : wPct < 60 ? `柔和 ${wPct}%` : `暖绒助眠 ${wPct}%`;
 
     const rPct = Math.round(appStore.reverb * 100);
-    reverbSlider.value = String(rPct);
+    if (document.activeElement !== reverbSlider) reverbSlider.value = String(rPct);
     reverbVal.textContent = rPct < 6 ? '干声' : rPct < 45 ? `微润 ${rPct}%` : `大厅回响 ${rPct}%`;
 
     const visibleTracks = activeOnly ? tracks.filter((t) => appStore.getTrackState(t.id).active) : tracks;
 
     if (visibleTracks.length === 0) {
+      renderedTrackKey = '__empty__';
       channelsGrid.innerHTML = `
         <div class="surface-card empty-block" style="grid-column:1 / -1;">
-          <p style="margin:0 0 12px;">当前没有运行中的声轨。可以点击下方按钮随机组合灵感，或关闭「仅看运行中」查看全部 12 轨。</p>
+          <p style="margin:0 0 12px;">当前没有运行中的声轨。可以点击下方按钮随机组合灵感，或关闭「仅看运行中」查看全部 ${tracks.length} 轨。</p>
           <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
             <button id="empty-random-mix" class="btn btn-primary btn-sm" type="button">🎲 随机灵感混音</button>
             <button id="empty-show-all" class="btn btn-outline btn-sm" type="button">显示全部声轨</button>
@@ -244,56 +247,89 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
       return;
     }
 
-    channelsGrid.innerHTML = visibleTracks
-      .map((t) => {
-        const st = appStore.getTrackState(t.id);
-        const isSolo = appStore.soloTrackId === t.id;
-        const volPct = Math.round(st.volume * 100);
-        const panPct = Math.round(st.pan * 100);
-        const icon = TRACK_ICONS[t.id] || TRACK_ICONS.custom;
+    const nextTrackKey = visibleTracks.map((t) => t.id).join('|');
+    if (nextTrackKey !== renderedTrackKey) {
+      renderedTrackKey = nextTrackKey;
+      channelsGrid.innerHTML = visibleTracks
+        .map((t) => {
+          const st = appStore.getTrackState(t.id);
+          const isSolo = appStore.soloTrackId === t.id;
+          const volPct = Math.round(st.volume * 100);
+          const panPct = Math.round(st.pan * 100);
+          const icon = TRACK_ICONS[t.id] || TRACK_ICONS.custom;
 
-        return `
-          <article class="surface-card channel-card ${st.active ? 'is-active' : ''}" data-channel-id="${esc(t.id)}">
-            <div class="channel-top">
-              <button class="channel-power-btn ${st.active ? 'is-on' : ''}" data-ch-toggle="${esc(t.id)}" type="button" title="开关此声轨">
-                <svg viewBox="0 0 18 18" width="18" height="18" fill="none">${icon}</svg>
-              </button>
-              <div class="channel-meta">
-                <div class="channel-name-row">
-                  <strong class="channel-name">${esc(t.name)}</strong>
-                  <span class="badge-pill badge-subtle">${CATEGORY_META[t.category].label}</span>
+          return `
+            <article class="surface-card channel-card ${st.active ? 'is-active' : ''}" data-channel-id="${esc(t.id)}">
+              <div class="channel-top">
+                <button class="channel-power-btn ${st.active ? 'is-on' : ''}" data-ch-toggle="${esc(t.id)}" type="button" title="开关此声轨">
+                  <svg viewBox="0 0 18 18" width="18" height="18" fill="none">${icon}</svg>
+                </button>
+                <div class="channel-meta">
+                  <div class="channel-name-row">
+                    <strong class="channel-name">${esc(t.name)}</strong>
+                    <span class="badge-pill badge-subtle">${CATEGORY_META[t.category].label}</span>
+                  </div>
+                  <div class="channel-sub">${esc(t.location)} · ${esc(t.weather)}</div>
                 </div>
-                <div class="channel-sub">${esc(t.location)} · ${esc(t.weather)}</div>
-              </div>
-              <button
-                class="solo-btn ${isSolo ? 'is-solo' : ''}"
-                data-ch-solo="${esc(t.id)}"
-                type="button"
-                title="独奏试听 Solo"
-              >S</button>
-            </div>
-
-            <div class="channel-faders">
-              <div class="fader-row">
-                <span class="fader-tag">VOL</span>
-                <input class="studio-slider" data-ch-vol="${esc(t.id)}" type="range" min="0" max="100" value="${volPct}" />
-                <span class="mono-num fader-num">${st.active ? `${volPct}%` : 'OFF'}</span>
-              </div>
-              <div class="fader-row">
-                <span class="fader-tag">PAN</span>
-                <input class="studio-slider slider-pan" data-ch-pan="${esc(t.id)}" type="range" min="-100" max="100" value="${panPct}" />
                 <button
-                  class="pan-reset-btn mono-num fader-num"
-                  data-ch-pan-reset="${esc(t.id)}"
+                  class="solo-btn ${isSolo ? 'is-solo' : ''}"
+                  data-ch-solo="${esc(t.id)}"
                   type="button"
-                  title="点击将声像回中 (C)"
-                >${formatPan(st.pan)}</button>
+                  title="独奏试听 Solo"
+                >S</button>
               </div>
-            </div>
-          </article>
-        `;
-      })
-      .join('');
+
+              <div class="channel-faders">
+                <div class="fader-row">
+                  <span class="fader-tag">VOL</span>
+                  <input class="studio-slider" data-ch-vol="${esc(t.id)}" type="range" min="0" max="100" value="${volPct}" />
+                  <span class="mono-num fader-num" data-ch-vol-num="${esc(t.id)}">${st.active ? `${volPct}%` : 'OFF'}</span>
+                </div>
+                <div class="fader-row">
+                  <span class="fader-tag">PAN</span>
+                  <input class="studio-slider slider-pan" data-ch-pan="${esc(t.id)}" type="range" min="-100" max="100" value="${panPct}" />
+                  <button
+                    class="pan-reset-btn mono-num fader-num"
+                    data-ch-pan-reset="${esc(t.id)}"
+                    type="button"
+                    title="点击将声像回中 (C)"
+                  >${formatPan(st.pan)}</button>
+                </div>
+              </div>
+            </article>
+          `;
+        })
+        .join('');
+      return;
+    }
+
+    // 原地更新状态与数值，避免拖动滑块时重建 DOM 中断手机端触摸手势
+    visibleTracks.forEach((t) => {
+      const card = channelsGrid.querySelector<HTMLElement>(`[data-channel-id="${t.id}"]`);
+      if (!card) return;
+      const st = appStore.getTrackState(t.id);
+      const isSolo = appStore.soloTrackId === t.id;
+      const volPct = Math.round(st.volume * 100);
+      const panPct = Math.round(st.pan * 100);
+
+      card.classList.toggle('is-active', st.active);
+      card.querySelector<HTMLButtonElement>('[data-ch-toggle]')?.classList.toggle('is-on', st.active);
+      card.querySelector<HTMLButtonElement>('[data-ch-solo]')?.classList.toggle('is-solo', isSolo);
+
+      const volInput = card.querySelector<HTMLInputElement>('[data-ch-vol]');
+      if (volInput && document.activeElement !== volInput) {
+        volInput.value = String(volPct);
+      }
+      const volNum = card.querySelector<HTMLSpanElement>('[data-ch-vol-num]');
+      if (volNum) volNum.textContent = st.active ? `${volPct}%` : 'OFF';
+
+      const panInput = card.querySelector<HTMLInputElement>('[data-ch-pan]');
+      if (panInput && document.activeElement !== panInput) {
+        panInput.value = String(panPct);
+      }
+      const panReset = card.querySelector<HTMLButtonElement>('[data-ch-pan-reset]');
+      if (panReset) panReset.textContent = formatPan(st.pan);
+    });
   };
 
   activeOnlyBtn.addEventListener('click', () => {

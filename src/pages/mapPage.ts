@@ -1,4 +1,4 @@
-import { CATEGORY_META, mapPointToGeoString, TRACK_ICONS } from '../data/soundscapes';
+import { BUILTIN_TRACKS, CATEGORY_META, mapPointToGeoString, TRACK_ICONS } from '../data/soundscapes';
 import { downloadPostcardPng } from '../components/postcard';
 import { showToast } from '../components/toast';
 import { navigateTo } from '../router';
@@ -39,7 +39,7 @@ export function renderMapPage(root: HTMLElement): () => void {
       <!-- 左侧：互动矢量社区地图 -->
       <div class="surface-card map-card">
         <div class="map-card-bar">
-          <span class="mono-tag">ARCHIVE MAP · 12 内置地标</span>
+          <span class="mono-tag">ARCHIVE MAP · ${BUILTIN_TRACKS.length} 内置地标</span>
           <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
         </div>
 
@@ -193,6 +193,7 @@ export function renderMapPage(root: HTMLElement): () => void {
                 ? '<circle class="pin-ripple" r="18" /><circle class="pin-ripple pin-ripple-2" r="18" />'
                 : ''
             }
+            <circle class="pin-hit-area" r="28" fill="transparent" />
             <circle class="pin-body" r="17" />
             <g transform="translate(-9, -9)" class="pin-svg-icon">${iconPath}</g>
             <g transform="translate(0, 29)">
@@ -205,6 +206,8 @@ export function renderMapPage(root: HTMLElement): () => void {
       .join('');
   };
 
+  let renderedInspectorTrackId: string | null = null;
+
   const renderInspector = () => {
     const tracks = getVisibleTracks();
     let selected = appStore.selectedMapTrackId
@@ -216,6 +219,7 @@ export function renderMapPage(root: HTMLElement): () => void {
     }
 
     if (!selected) {
+      renderedInspectorTrackId = null;
       inspectorEl.innerHTML = `
         <div class="empty-block">
           <div class="empty-icon">🎙️</div>
@@ -232,6 +236,25 @@ export function renderMapPage(root: HTMLElement): () => void {
     const volPct = Math.round(st.volume * 100);
     const panVal = Math.round(st.pan * 100);
     const catMeta = CATEGORY_META[selected.category];
+
+    // 同一地标原地更新控件，避免拖动音量/声像滑块时重建 DOM 中断触摸
+    if (renderedInspectorTrackId === selected.id) {
+      const volInput = inspectorEl.querySelector<HTMLInputElement>('#insp-vol');
+      const volNum = inspectorEl.querySelector<HTMLSpanElement>('#insp-vol-num');
+      const panInput = inspectorEl.querySelector<HTMLInputElement>('#insp-pan');
+      const panNum = inspectorEl.querySelector<HTMLSpanElement>('#insp-pan-num');
+      const toggleBtn = inspectorEl.querySelector<HTMLButtonElement>('#insp-toggle-btn');
+      if (volInput && document.activeElement !== volInput) volInput.value = String(volPct);
+      if (volNum) volNum.textContent = `${volPct}%`;
+      if (panInput && document.activeElement !== panInput) panInput.value = String(panVal);
+      if (panNum) panNum.textContent = panLabel(st.pan);
+      if (toggleBtn) {
+        toggleBtn.className = `btn ${st.active ? 'btn-accent-live' : 'btn-primary'}`;
+        toggleBtn.textContent = st.active ? '❚❚ 暂停此声景' : '▶ 开启此声景';
+      }
+      return;
+    }
+    renderedInspectorTrackId = selected.id;
 
     inspectorEl.innerHTML = `
       <div class="inspector-top">
@@ -341,6 +364,10 @@ export function renderMapPage(root: HTMLElement): () => void {
       const id = pin.dataset.pinId!;
       appStore.selectedMapTrackId = id;
       void appStore.toggleTrack(id);
+      return;
+    }
+    // 手机端窄屏避免误触空白地图直接跳走，可通过上方「收录新声景」按钮进入
+    if (window.innerWidth <= 760) {
       return;
     }
     // Click blank area -> jump to collect page with pre-filled map coords

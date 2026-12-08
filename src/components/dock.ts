@@ -12,6 +12,11 @@ function formatClock(sec: number): string {
  */
 export function mountGlobalDock(container: HTMLElement): () => void {
   container.innerHTML = `
+    <div id="dock-mobile-vol-sheet" class="dock-mobile-vol-sheet" hidden>
+      <span class="mono-tag">主音量</span>
+      <input id="dock-mobile-vol-slider" class="studio-slider" type="range" min="0" max="100" value="80" aria-label="手机端主输出音量" />
+      <span id="dock-mobile-vol-readout" class="mono-num">80%</span>
+    </div>
     <div class="dock-inner">
       <div class="dock-left">
         <button id="dock-play-btn" class="dock-play-btn" type="button" title="播放 / 静音 (快捷键 Space)" aria-label="播放或静音">
@@ -30,6 +35,7 @@ export function mountGlobalDock(container: HTMLElement): () => void {
         <button id="dock-timer-pill" class="dock-timer-pill" type="button" hidden title="前往专注与助眠计时">
           ⏱ <span id="dock-timer-text">00:00</span>
         </button>
+        <button id="dock-mobile-vol-btn" class="icon-circle-btn dock-mobile-vol-btn" type="button" aria-label="调节主音量" title="调节主音量">🔊</button>
         <div class="dock-vol-wrap">
           <label for="dock-vol-slider" class="sr-only">主输出音量</label>
           <span class="dock-vol-icon" aria-hidden="true">🔊</span>
@@ -49,6 +55,10 @@ export function mountGlobalDock(container: HTMLElement): () => void {
   const pillsEl = container.querySelector<HTMLDivElement>('#dock-active-pills')!;
   const volSlider = container.querySelector<HTMLInputElement>('#dock-vol-slider')!;
   const volReadout = container.querySelector<HTMLSpanElement>('#dock-vol-readout')!;
+  const mobileVolBtn = container.querySelector<HTMLButtonElement>('#dock-mobile-vol-btn')!;
+  const mobileVolSheet = container.querySelector<HTMLDivElement>('#dock-mobile-vol-sheet')!;
+  const mobileVolSlider = container.querySelector<HTMLInputElement>('#dock-mobile-vol-slider')!;
+  const mobileVolReadout = container.querySelector<HTMLSpanElement>('#dock-mobile-vol-readout')!;
   const timerPill = container.querySelector<HTMLButtonElement>('#dock-timer-pill')!;
   const timerText = container.querySelector<HTMLSpanElement>('#dock-timer-text')!;
   const mixerBtn = container.querySelector<HTMLButtonElement>('#dock-mixer-btn')!;
@@ -59,6 +69,13 @@ export function mountGlobalDock(container: HTMLElement): () => void {
   });
   volSlider.addEventListener('input', () => {
     appStore.setMasterVolume(Number(volSlider.value) / 100);
+  });
+  mobileVolSlider.addEventListener('input', () => {
+    appStore.setMasterVolume(Number(mobileVolSlider.value) / 100);
+  });
+  mobileVolBtn.addEventListener('click', () => {
+    mobileVolSheet.hidden = !mobileVolSheet.hidden;
+    mobileVolBtn.classList.toggle('is-active', !mobileVolSheet.hidden);
   });
   timerPill.addEventListener('click', () => navigateTo('focus'));
   mixerBtn.addEventListener('click', () => navigateTo('mixer'));
@@ -84,8 +101,10 @@ export function mountGlobalDock(container: HTMLElement): () => void {
     }
 
     const volPct = Math.round(appStore.masterVolume * 100);
-    volSlider.value = String(volPct);
+    if (document.activeElement !== volSlider) volSlider.value = String(volPct);
     volReadout.textContent = `${volPct}%`;
+    if (document.activeElement !== mobileVolSlider) mobileVolSlider.value = String(volPct);
+    mobileVolReadout.textContent = `${volPct}%`;
     clearBtn.disabled = active.length === 0;
 
     if (appStore.timer.running) {

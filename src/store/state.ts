@@ -412,7 +412,11 @@ class AppStore {
     };
 
     if (this.getActiveTracks().length === 0) {
-      void this.applyRecipe(BUILTIN_PRESETS[0]);
+      const preferred =
+        mode === 'sleep'
+          ? BUILTIN_PRESETS.find((p) => p.tag === '助眠小憩') || BUILTIN_PRESETS[0]
+          : BUILTIN_PRESETS.find((p) => p.tag === '深度专注') || BUILTIN_PRESETS[0];
+      void this.applyRecipe(preferred);
     }
 
     this.timerElapsedSec = 0;

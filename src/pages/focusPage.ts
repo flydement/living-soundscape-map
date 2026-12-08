@@ -116,21 +116,35 @@ export function renderFocusPage(root: HTMLElement): () => void {
     }
   });
 
+  let fallbackImmersive = false;
+
   const syncFullscreenBtn = () => {
-    const isFs = Boolean(document.fullscreenElement);
+    const isFs = Boolean(document.fullscreenElement) || fallbackImmersive;
+    document.body.classList.toggle('is-immersive-focus', fallbackImmersive);
     fullscreenBtn.classList.toggle('is-active', isFs);
-    fullscreenBtn.textContent = isFs ? '✕ 退出全屏' : '⛶ 沉浸全屏';
+    fullscreenBtn.textContent = isFs ? '✕ 退出沉浸' : '⛶ 沉浸全屏';
   };
 
   fullscreenBtn.addEventListener('click', async () => {
+    if (fallbackImmersive) {
+      fallbackImmersive = false;
+      syncFullscreenBtn();
+      return;
+    }
     try {
-      if (!document.fullscreenElement) {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
         await document.documentElement.requestFullscreen();
-      } else {
+      } else if (document.fullscreenElement) {
         await document.exitFullscreen();
+      } else {
+        fallbackImmersive = true;
+        syncFullscreenBtn();
+        showToast('已进入移动端沉浸专注模式 ✨');
       }
     } catch {
-      showToast('当前环境不支持全屏 API，可按 F11 切换', 'error');
+      fallbackImmersive = !fallbackImmersive;
+      syncFullscreenBtn();
+      showToast(fallbackImmersive ? '已进入沉浸专注模式 ✨' : '已退出沉浸模式');
     }
   });
   document.addEventListener('fullscreenchange', syncFullscreenBtn);
@@ -206,15 +220,24 @@ export function renderFocusPage(root: HTMLElement): () => void {
         count > 0 ? `${count} 轨播放中 · 选时长定时` : '选择下方时长开启声场定时';
     }
 
-    sceneChipsEl.innerHTML = BUILTIN_PRESETS.map(
-      (p) => `
+    const targetTag = selectedMode === 'sleep' ? '助眠小憩' : '深度专注';
+    const orderedPresets = [...BUILTIN_PRESETS].sort((a, b) => {
+      const aMatch = a.tag === targetTag ? 0 : 1;
+      const bMatch = b.tag === targetTag ? 0 : 1;
+      return aMatch - bMatch;
+    });
+
+    sceneChipsEl.innerHTML = orderedPresets
+      .map(
+        (p) => `
       <button
         class="filter-pill ${appStore.activePresetId === p.id ? 'is-active' : ''}"
         data-quick-preset="${p.id}"
         type="button"
-      >${p.name}</button>
+      >${p.tag === '助眠小憩' ? '🌙 ' : ''}${p.name}</button>
     `
-    ).join('');
+      )
+      .join('');
   };
 
   sync();
@@ -224,6 +247,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
     stopOrb();
     unsub();
     if (breathTimer) window.clearInterval(breathTimer);
+    document.body.classList.remove('is-immersive-focus');
     document.removeEventListener('fullscreenchange', syncFullscreenBtn);
   };
 }

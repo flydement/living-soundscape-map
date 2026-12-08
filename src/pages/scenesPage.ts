@@ -22,7 +22,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
     <div class="page-head-row">
       <div>
         <h2 class="page-title">场景配方与私人声景档案</h2>
-        <p class="page-desc">一键唤醒 8 组精选城市生活瞬间，按心境筛选配方、导出声景明信片，并支持 JSON 跨设备备份。</p>
+        <p class="page-desc">一键唤醒 ${BUILTIN_PRESETS.length} 组精选城市生活与助眠瞬间，按心境筛选配方、导出声景明信片，并支持 JSON 跨设备备份。</p>
       </div>
       <div class="page-head-actions">
         <button id="scenes-export-btn" class="btn btn-outline btn-sm" type="button">💾 导出配方备份</button>
@@ -31,10 +31,10 @@ export function renderScenesPage(root: HTMLElement): () => void {
       </div>
     </div>
 
-    <!-- 内置 8 组精选配方 -->
+    <!-- 内置精选配方 -->
     <section class="section-block">
       <div class="section-subhead">
-        <h3>✨ 策展生活场景配方（8 组）</h3>
+        <h3>✨ 策展生活场景配方（${BUILTIN_PRESETS.length} 组）</h3>
         <div id="recipe-tag-filters" class="pill-group" role="tablist" aria-label="配方心境筛选"></div>
       </div>
       <div id="builtin-recipes-grid" class="recipes-grid"></div>

@@ -472,6 +472,18 @@ export class SoundscapeAudioEngine {
         return this._synthTempleChime(dest);
       case 'night-cat-purr':
         return this._synthNightCatPurr(dest);
+      case 'deep-pink-sleep':
+        return this._synthDeepPinkSleep(dest);
+      case 'distant-thunder':
+        return this._synthDistantThunder(dest);
+      case 'night-crickets':
+        return this._synthNightCrickets(dest);
+      case 'mountain-stream':
+        return this._synthMountainStream(dest);
+      case 'sleeper-train':
+        return this._synthSleeperTrain(dest);
+      case 'singing-bowl':
+        return this._synthSingingBowl(dest);
       default:
         return null;
     }
@@ -1454,6 +1466,374 @@ export class SoundscapeAudioEngine {
     );
 
     return () => this._disposeNodes(nodes);
+  }
+
+  /**
+   * 13. 深夜柔雾粉噪（助眠底噪） — Velvety low-passed pink/brown sleep blanket with slow breathing LFO
+   */
+  private _synthDeepPinkSleep(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+
+    const pink = this._loopNoise('pink', 0.9);
+    const pinkLp = ctx.createBiquadFilter();
+    pinkLp.type = 'lowpass';
+    pinkLp.frequency.value = 420;
+    pinkLp.Q.value = 0.5;
+    const pinkGain = ctx.createGain();
+    pinkGain.gain.value = 0.28;
+
+    const brown = this._loopNoise('brown', 0.78);
+    const brownLp = ctx.createBiquadFilter();
+    brownLp.type = 'lowpass';
+    brownLp.frequency.value = 145;
+    const brownGain = ctx.createGain();
+    brownGain.gain.value = 0.34;
+
+    const breathBus = ctx.createGain();
+    breathBus.gain.value = 0.86;
+    const breathLfo = ctx.createOscillator();
+    breathLfo.type = 'sine';
+    breathLfo.frequency.value = 0.065;
+    const breathDepth = ctx.createGain();
+    breathDepth.gain.value = 0.11;
+    breathLfo.connect(breathDepth);
+    breathDepth.connect(breathBus.gain);
+
+    pink.connect(pinkLp);
+    pinkLp.connect(pinkGain);
+    pinkGain.connect(breathBus);
+
+    brown.connect(brownLp);
+    brownLp.connect(brownGain);
+    brownGain.connect(breathBus);
+
+    breathBus.connect(dest);
+    pink.start();
+    brown.start();
+    breathLfo.start();
+
+    nodes.push(pink, pinkLp, pinkGain, brown, brownLp, brownGain, breathBus, breathLfo, breathDepth);
+    return () => this._disposeNodes(nodes);
+  }
+
+  /**
+   * 14. 远雷闷响与深宵雨幕 — Soft muffled night rain + distant rolling low-end thunder
+   */
+  private _synthDistantThunder(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let thunderTimer: number | null = null;
+
+    const rain = this._loopNoise('pink', 0.96);
+    const rainLp = ctx.createBiquadFilter();
+    rainLp.type = 'lowpass';
+    rainLp.frequency.value = 1100;
+    const rainHp = ctx.createBiquadFilter();
+    rainHp.type = 'highpass';
+    rainHp.frequency.value = 180;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.28;
+    rain.connect(rainHp);
+    rainHp.connect(rainLp);
+    rainLp.connect(rainGain);
+    rainGain.connect(dest);
+    rain.start();
+    nodes.push(rain, rainHp, rainLp, rainGain);
+
+    const triggerThunder = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const dur = 4.2 + Math.random() * 2.8;
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.55);
+      const out = pan || dest;
+      if (pan) pan.connect(dest);
+
+      const rumble = ctx.createBufferSource();
+      rumble.buffer = this.noiseBuffers!.brown;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(160, now);
+      lp.frequency.exponentialRampToValueAtTime(62, now + dur);
+      lp.Q.value = 1.2;
+
+      const env = ctx.createGain();
+      const peak = 0.28 + Math.random() * 0.18;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.55);
+      env.gain.linearRampToValueAtTime(peak * 0.65, now + 1.4);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      rumble.connect(lp);
+      lp.connect(env);
+      env.connect(out);
+      rumble.start(now, Math.random() * 1.5, dur + 0.1);
+
+      thunderTimer = window.setTimeout(triggerThunder, 8500 + Math.random() * 11000);
+    };
+    thunderTimer = window.setTimeout(triggerThunder, 2200);
+
+    return () => {
+      alive = false;
+      if (thunderTimer) window.clearTimeout(thunderTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 15. 仲夏竹院虫鸣与晚风 — Warm summer night breeze + gentle stereo cricket chorus
+   */
+  private _synthNightCrickets(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let chirpTimer: number | null = null;
+
+    const air = this._loopNoise('pink', 0.92);
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.value = 480;
+    const airGain = ctx.createGain();
+    airGain.gain.value = 0.14;
+    air.connect(airLp);
+    airLp.connect(airGain);
+    airGain.connect(dest);
+    air.start();
+    nodes.push(air, airLp, airGain);
+
+    const triggerChirp = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.72);
+      const out = pan || dest;
+      if (pan) pan.connect(dest);
+
+      const baseFreq = 3850 + Math.random() * 480;
+      const pulses = 3 + Math.floor(Math.random() * 2);
+      for (let i = 0; i < pulses; i++) {
+        const t = now + i * 0.068;
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(baseFreq, t);
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(0.018, t + 0.01);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + 0.052);
+        osc.connect(env);
+        env.connect(out);
+        osc.start(t);
+        osc.stop(t + 0.06);
+      }
+      chirpTimer = window.setTimeout(triggerChirp, 650 + Math.random() * 1450);
+    };
+    chirpTimer = window.setTimeout(triggerChirp, 400);
+
+    return () => {
+      alive = false;
+      if (chirpTimer) window.clearTimeout(chirpTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 16. 溪谷潺潺流水 — Layered mountain brook flow + soft pebble water droplets
+   */
+  private _synthMountainStream(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let bubbleTimer: number | null = null;
+
+    const flow = this._loopNoise('pink', 1.06);
+    const flowBp = ctx.createBiquadFilter();
+    flowBp.type = 'bandpass';
+    flowBp.frequency.value = 920;
+    flowBp.Q.value = 0.58;
+    const flowGain = ctx.createGain();
+    flowGain.gain.value = 0.28;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.24;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 210;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(flowBp.frequency);
+    flow.connect(flowBp);
+    flowBp.connect(flowGain);
+    flowGain.connect(dest);
+    flow.start();
+    lfo.start();
+    nodes.push(flow, flowBp, flowGain, lfo, lfoDepth);
+
+    const bed = this._loopNoise('brown', 0.9);
+    const bedLp = ctx.createBiquadFilter();
+    bedLp.type = 'lowpass';
+    bedLp.frequency.value = 260;
+    const bedGain = ctx.createGain();
+    bedGain.gain.value = 0.22;
+    bed.connect(bedLp);
+    bedLp.connect(bedGain);
+    bedGain.connect(dest);
+    bed.start();
+    nodes.push(bed, bedLp, bedGain);
+
+    const scheduleBubble = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.65);
+      const startFreq = 580 + Math.random() * 680;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(startFreq * 1.42, now + 0.045);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.022 + Math.random() * 0.025, now + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+      osc.connect(env);
+      if (pan) {
+        env.connect(pan);
+        pan.connect(dest);
+      } else {
+        env.connect(dest);
+      }
+      osc.start(now);
+      osc.stop(now + 0.07);
+      bubbleTimer = window.setTimeout(scheduleBubble, 140 + Math.random() * 380);
+    };
+    scheduleBubble();
+
+    return () => {
+      alive = false;
+      if (bubbleTimer) window.clearTimeout(bubbleTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 17. 绿皮卧铺夜行车厢 — Deep cozy cabin hum + slow lullaby rail clack
+   */
+  private _synthSleeperTrain(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let clackTimer: number | null = null;
+
+    const cabin = this._loopNoise('brown', 0.76);
+    const cabinLp = ctx.createBiquadFilter();
+    cabinLp.type = 'lowpass';
+    cabinLp.frequency.value = 145;
+    const cabinGain = ctx.createGain();
+    cabinGain.gain.value = 0.44;
+    cabin.connect(cabinLp);
+    cabinLp.connect(cabinGain);
+    cabinGain.connect(dest);
+    cabin.start();
+    nodes.push(cabin, cabinLp, cabinGain);
+
+    const hush = this._loopNoise('pink', 0.9);
+    const hushLp = ctx.createBiquadFilter();
+    hushLp.type = 'lowpass';
+    hushLp.frequency.value = 340;
+    const hushGain = ctx.createGain();
+    hushGain.gain.value = 0.14;
+    hush.connect(hushLp);
+    hushLp.connect(hushGain);
+    hushGain.connect(dest);
+    hush.start();
+    nodes.push(hush, hushLp, hushGain);
+
+    const triggerClack = (offset: number, pitch: number) => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime + offset;
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 210;
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(110 * pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(44 * pitch, now + 0.085);
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.11, now + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+      osc.connect(lp);
+      lp.connect(env);
+      env.connect(dest);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    };
+
+    const scheduleRhythm = () => {
+      if (!alive) return;
+      triggerClack(0, 1.0);
+      triggerClack(0.22, 0.9);
+      triggerClack(0.72, 0.95);
+      triggerClack(0.94, 0.86);
+      clackTimer = window.setTimeout(scheduleRhythm, 2150 + Math.random() * 180);
+    };
+    scheduleRhythm();
+
+    return () => {
+      alive = false;
+      if (clackTimer) window.clearTimeout(clackTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 18. 颂钵泛音与冥想呼吸 — Warm Tibetan singing bowl harmonics with gentle slow decay
+   */
+  private _synthSingingBowl(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let bowlTimer: number | null = null;
+
+    const room = this._loopNoise('pink', 0.88);
+    const roomLp = ctx.createBiquadFilter();
+    roomLp.type = 'lowpass';
+    roomLp.frequency.value = 260;
+    const roomGain = ctx.createGain();
+    roomGain.gain.value = 0.08;
+    room.connect(roomLp);
+    roomLp.connect(roomGain);
+    roomGain.connect(dest);
+    room.start();
+    nodes.push(room, roomLp, roomGain);
+
+    const bowlNotes = [174.61, 196.0, 220.0, 261.63];
+    const triggerBowl = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const base = bowlNotes[Math.floor(Math.random() * bowlNotes.length)];
+      const partials = [
+        { freq: base, gain: 0.07, dur: 7.5 },
+        { freq: base * 1.004, gain: 0.05, dur: 7.2 },
+        { freq: base * 2.756, gain: 0.02, dur: 4.8 },
+      ];
+      partials.forEach((p) => {
+        const osc = ctx.createOscillator();
+        const env = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(p.freq, now);
+        env.gain.setValueAtTime(0.0001, now);
+        env.gain.linearRampToValueAtTime(p.gain, now + 0.55);
+        env.gain.exponentialRampToValueAtTime(0.0001, now + p.dur);
+        osc.connect(env);
+        env.connect(dest);
+        osc.start(now);
+        osc.stop(now + p.dur + 0.1);
+      });
+      bowlTimer = window.setTimeout(triggerBowl, 6400 + Math.random() * 4200);
+    };
+    triggerBowl();
+
+    return () => {
+      alive = false;
+      if (bowlTimer) window.clearTimeout(bowlTimer);
+      this._disposeNodes(nodes);
+    };
   }
 
   private _disposeNodes(nodes: AudioNode[]): void {
