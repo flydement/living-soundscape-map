@@ -139,19 +139,27 @@ export function renderFocusPage(root: HTMLElement): () => void {
     selectedMode = 'focus';
     modeFocusBtn.classList.add('is-active');
     modeSleepBtn.classList.remove('is-active');
+    if (appStore.timer.running) {
+      appStore.timer.mode = 'focus';
+    }
     appStore.setWarmth(0.15);
+    showToast('已切换至番茄专注模式（清澈通透声场）🍅');
   });
 
   modeSleepBtn.addEventListener('click', () => {
     selectedMode = 'sleep';
     modeSleepBtn.classList.add('is-active');
     modeFocusBtn.classList.remove('is-active');
+    if (appStore.timer.running) {
+      appStore.timer.mode = 'sleep';
+    }
     appStore.setWarmth(0.62);
     appStore.setReverb(0.32);
     showToast('已自动柔化高频（暖绒滤镜 62% · 微润混响）🌙');
   });
 
-  root.querySelectorAll<HTMLButtonElement>('[data-mins]').forEach((btn) => {
+  const presetBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mins]'));
+  presetBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       appStore.startTimer(Number(btn.dataset.mins), selectedMode);
     });
@@ -181,6 +189,11 @@ export function renderFocusPage(root: HTMLElement): () => void {
     digitsEl.textContent = t.running ? formatClock(t.remainingSeconds) : '00:00';
     stopBtn.disabled = !t.running;
     todayStatEl.textContent = `今日已沉淀 ${appStore.focusMinutesToday} 分钟`;
+
+    presetBtns.forEach((btn) => {
+      const mins = Number(btn.dataset.mins);
+      btn.classList.toggle('is-active', t.running && t.totalSeconds === mins * 60);
+    });
 
     if (t.fading) {
       stateEl.textContent = '结束前 7 秒 · 声景正在温柔淡出…';

@@ -116,10 +116,12 @@ export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
   const draw = () => {
     if (!running) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const size = 260;
-    if (canvas.width !== size * dpr) {
-      canvas.width = size * dpr;
-      canvas.height = size * dpr;
+    const rect = canvas.getBoundingClientRect();
+    const size = Math.max(160, Math.round(rect.width || 260));
+    const pixelSize = Math.round(size * dpr);
+    if (canvas.width !== pixelSize || canvas.height !== pixelSize) {
+      canvas.width = pixelSize;
+      canvas.height = pixelSize;
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
@@ -128,16 +130,17 @@ export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
     const active = appStore.getActiveTracks().length > 0 && !appStore.isMuted;
     phase += active ? 0.018 : 0.008;
 
+    const scale = size / 260;
     const cx = size / 2;
     const cy = size / 2;
     const energy = active ? Math.min(1, rms * 5.2) : 0;
-    const breath = Math.sin(phase) * 7;
+    const breath = Math.sin(phase) * 7 * scale;
 
     // Outer ambient halos
     for (let rIdx = 2; rIdx >= 0; rIdx--) {
-      const radius = 58 + rIdx * 24 + breath * (rIdx * 0.45 + 0.5) + energy * 18;
+      const radius = (58 + rIdx * 24) * scale + breath * (rIdx * 0.45 + 0.5) + energy * 18 * scale;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.arc(cx, cy, Math.max(8, radius), 0, Math.PI * 2);
       ctx.fillStyle =
         rIdx === 0
           ? 'rgba(20, 184, 166, 0.24)'
@@ -151,9 +154,9 @@ export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
     if (appStore.timer.running && appStore.timer.totalSeconds > 0) {
       const progress = appStore.timer.remainingSeconds / appStore.timer.totalSeconds;
       ctx.beginPath();
-      ctx.arc(cx, cy, 108, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.arc(cx, cy, 108 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
       ctx.strokeStyle = appStore.timer.fading ? '#FB923C' : '#14B8A6';
-      ctx.lineWidth = 4.5;
+      ctx.lineWidth = 4.5 * scale;
       ctx.lineCap = 'round';
       ctx.stroke();
     }

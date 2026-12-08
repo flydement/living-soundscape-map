@@ -11,6 +11,8 @@
 html {
   background: var(--bg-page);
   scroll-behavior: smooth;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 body {
@@ -19,8 +21,11 @@ body {
   color: var(--text-primary);
   background: var(--bg-page);
   min-height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   line-height: 1.6;
-  padding-bottom: 92px; /* 为底部常驻播放坞预留空间 */
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)); /* 为底部常驻播放坞与安全区预留空间 */
   -webkit-font-smoothing: antialiased;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
@@ -31,6 +36,12 @@ select,
 textarea {
   font-family: inherit;
   color: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 button {
@@ -199,6 +210,7 @@ button {
    路由主容器与通用卡片/按钮/表单
    ========================================================================== */
 .route-outlet {
+  width: 100%;
   max-width: var(--container-max);
   margin: 0 auto;
   padding: 24px 22px 32px;
@@ -228,9 +240,13 @@ button {
   margin-bottom: 20px;
 }
 
+.page-head-row > div {
+  min-width: 0;
+}
+
 .page-title {
   margin: 0 0 4px;
-  font-size: clamp(1.38rem, 2.5vw, 1.78rem);
+  font-size: clamp(1.32rem, 2.5vw, 1.78rem);
   font-weight: 800;
   letter-spacing: -0.025em;
 }
@@ -246,6 +262,7 @@ button {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+  max-width: 100%;
 }
 
 .surface-card {
@@ -253,6 +270,8 @@ button {
   border: 1px solid var(--border-light);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .btn {
@@ -487,7 +506,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
 }
 
 .map-svg-stage {
@@ -641,7 +661,7 @@ button {
 
 .control-line {
   display: grid;
-  grid-template-columns: 64px 1fr 68px;
+  grid-template-columns: 60px minmax(0, 1fr) 64px;
   align-items: center;
   gap: 10px;
   font-size: 0.8rem;
@@ -859,7 +879,7 @@ button {
 
 .fader-row {
   display: grid;
-  grid-template-columns: 36px 1fr 48px;
+  grid-template-columns: 34px minmax(0, 1fr) 46px;
   align-items: center;
   gap: 10px;
 }
@@ -966,7 +986,7 @@ button {
 
 .mix-bar-row {
   display: grid;
-  grid-template-columns: 74px 1fr 38px;
+  grid-template-columns: minmax(60px, 74px) minmax(0, 1fr) 38px;
   align-items: center;
   gap: 8px;
   font-size: 0.76rem;
@@ -1016,6 +1036,7 @@ button {
   align-items: center;
   text-align: center;
   gap: 20px;
+  overflow: hidden;
 }
 
 .focus-today-stat {
@@ -1030,6 +1051,8 @@ button {
 }
 
 .focus-utility-row {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1038,6 +1061,8 @@ button {
 }
 
 .breath-guide-pill {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 9px;
@@ -1057,10 +1082,21 @@ button {
 
 .focus-orb-stage {
   position: relative;
-  width: 260px;
-  height: 260px;
+  z-index: 1;
+  width: min(260px, 68vw);
+  height: min(260px, 68vw);
   display: grid;
   place-items: center;
+  overflow: hidden;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+#focus-orb-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
 }
 
 .focus-clock-overlay {
@@ -1075,7 +1111,7 @@ button {
 
 .focus-digits {
   font-family: var(--font-mono);
-  font-size: 2.65rem;
+  font-size: clamp(2rem, 8vw, 2.65rem);
   font-weight: 700;
   letter-spacing: -0.03em;
   color: var(--text-primary);
@@ -1089,10 +1125,13 @@ button {
 }
 
 .focus-presets-row {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
+  width: 100%;
 }
 
 .timer-pill {
@@ -1107,21 +1146,27 @@ button {
   transition: var(--ease);
 }
 
-.timer-pill:hover {
+.timer-pill:hover,
+.timer-pill.is-active {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-soft);
 }
 
 .focus-custom-row {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px;
+  width: 100%;
 }
 
 .focus-quick-scenes {
+  position: relative;
+  z-index: 2;
   width: 100%;
   padding-top: 20px;
   border-top: 1px solid var(--border-light);
@@ -1284,7 +1329,7 @@ button {
 .dock-inner {
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: 11px 22px;
+  padding: 11px 22px calc(11px + env(safe-area-inset-bottom, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1295,6 +1340,7 @@ button {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex: 1;
   min-width: 0;
 }
 
@@ -1322,6 +1368,7 @@ button {
 }
 
 .dock-status-meta {
+  flex: 1;
   min-width: 0;
 }
 
@@ -1333,6 +1380,9 @@ button {
 
 .dock-title {
   font-size: 0.88rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .dock-pills {
@@ -1385,11 +1435,13 @@ button {
 .toast-container {
   position: fixed;
   left: 50%;
-  bottom: 84px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
+  width: min(calc(100vw - 28px), 460px);
   z-index: 200;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
   pointer-events: none;
 }
@@ -1398,9 +1450,12 @@ button {
   background: #0f172a;
   color: #ffffff;
   padding: 10px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: 16px;
   font-size: 0.84rem;
   font-weight: 700;
+  max-width: 100%;
+  text-align: center;
+  word-break: break-word;
   box-shadow: var(--shadow-lg);
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
@@ -1424,7 +1479,7 @@ button {
 @media (max-width: 1024px) {
   .map-page-grid,
   .collect-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .recipes-grid {
@@ -1432,34 +1487,140 @@ button {
   }
 
   .master-bus-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 760px) {
   .header-inner {
     flex-wrap: wrap;
-    padding: 10px 14px;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .brand-disc {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .brand-name {
+    font-size: 0.98rem;
+  }
+
+  .brand-sub {
+    font-size: 0.68rem;
   }
 
   .route-nav {
     order: 3;
     width: 100%;
-    overflow-x: auto;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
+    padding: 4px;
+    border-radius: 16px;
+    overflow: visible;
   }
 
   .route-tab {
-    flex: 1;
+    position: relative;
+    flex-direction: column;
     justify-content: center;
+    gap: 2px;
+    padding: 6px 2px;
+    border-radius: 12px;
+    font-size: 0.68rem;
+    line-height: 1.2;
+    min-width: 0;
+  }
+
+  .route-tab-icon {
+    font-size: 0.96rem;
+    line-height: 1.1;
+  }
+
+  .route-tab-label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-count-badge {
+    position: absolute;
+    top: 2px;
+    right: 4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 0.62rem;
+  }
+
+  .route-outlet {
+    padding: 14px 12px 24px;
+  }
+
+  .page-head-row {
+    margin-bottom: 14px;
+    gap: 10px;
+  }
+
+  .page-head-actions {
+    width: 100%;
+  }
+
+  .segmented-switch {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .seg-btn {
+    flex: 1;
+    min-width: 0;
     padding: 7px 8px;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .mixer-channels-grid,
   .recipes-grid,
   .form-two-col {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inspector-card,
+  .monitor-deck,
+  .collect-panel {
+    padding: 16px 14px;
+  }
+
+  .focus-sanctuary {
+    padding: 20px 14px 24px;
+    gap: 16px;
+  }
+
+  .timer-pill {
+    padding: 9px 15px;
+    font-size: 0.84rem;
+  }
+
+  .inline-save-bar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px;
+  }
+
+  .inline-save-bar .studio-input {
+    max-width: 100% !important;
+  }
+
+  .dock-inner {
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 10px;
   }
 
   .dock-vol-wrap,
@@ -1468,10 +1629,15 @@ button {
   }
 
   .dock-pills {
-    max-width: 180px;
+    max-width: 100%;
   }
 
-  .route-outlet {
-    padding: 16px 14px 28px;
+  .dock-right {
+    gap: 6px;
+  }
+
+  .dock-timer-pill {
+    padding: 4px 8px;
+    font-size: 0.74rem;
   }
 }

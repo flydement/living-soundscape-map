@@ -173,7 +173,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
     }
   };
 
-  root.addEventListener('click', async (e) => {
+  const handleRootClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement;
 
     const tagBtn = target.closest<HTMLButtonElement>('[data-recipe-tag]');
@@ -261,7 +261,8 @@ export function renderScenesPage(root: HTMLElement): () => void {
     if (delCustom) {
       await appStore.removeCustomTrack(delCustom.dataset.delCustom!);
     }
-  });
+  };
+  root.addEventListener('click', handleRootClick);
 
   root.querySelector('#scenes-save-current')!.addEventListener('click', () => {
     saveForm.hidden = !saveForm.hidden;
@@ -307,6 +308,10 @@ export function renderScenesPage(root: HTMLElement): () => void {
   });
 
   sync();
-  return appStore.subscribe(sync);
+  const unsub = appStore.subscribe(sync);
+  return () => {
+    unsub();
+    root.removeEventListener('click', handleRootClick);
+  };
 }
 
