@@ -13,8 +13,14 @@ export function startOscilloscopeLoop(
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
 
+  const schedule = () => {
+    if (!running || document.hidden || rafId) return;
+    rafId = window.requestAnimationFrame(render);
+  };
+
   const render = () => {
-    if (!running) return;
+    rafId = 0;
+    if (!running || document.hidden) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = canvas.getBoundingClientRect();
     const w = Math.max(240, Math.floor(rect.width));
@@ -93,13 +99,29 @@ export function startOscilloscopeLoop(
       }
     }
 
-    rafId = window.requestAnimationFrame(render);
+    schedule();
   };
 
-  rafId = window.requestAnimationFrame(render);
+  const onVisibilityChange = () => {
+    if (document.hidden) {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    } else {
+      schedule();
+    }
+  };
+
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  schedule();
   return () => {
     running = false;
-    window.cancelAnimationFrame(rafId);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
   };
 }
 
@@ -113,8 +135,14 @@ export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
 
+  const schedule = () => {
+    if (!running || document.hidden || rafId) return;
+    rafId = window.requestAnimationFrame(draw);
+  };
+
   const draw = () => {
-    if (!running) return;
+    rafId = 0;
+    if (!running || document.hidden) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = canvas.getBoundingClientRect();
     const size = Math.max(160, Math.round(rect.width || 260));
@@ -161,12 +189,28 @@ export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
       ctx.stroke();
     }
 
-    rafId = window.requestAnimationFrame(draw);
+    schedule();
   };
 
-  rafId = window.requestAnimationFrame(draw);
+  const onVisibilityChange = () => {
+    if (document.hidden) {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    } else {
+      schedule();
+    }
+  };
+
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  schedule();
   return () => {
     running = false;
-    window.cancelAnimationFrame(rafId);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    if (rafId) {
+      window.cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
   };
 }
