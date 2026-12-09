@@ -45,6 +45,7 @@ export class SoundscapeAudioEngine {
   private warmthAmount = 0; // 0 (明亮通透 18kHz) .. 1 (温暖助眠 1.6kHz)
   private reverbAmount = 0.18; // 0 (干声贴耳) .. 1 (空间大厅混响)
   private isMuted = false;
+  private fadeTimerId: number | null = null;
   private timeDomainBuffer: Uint8Array<ArrayBuffer> | null = null;
   private frequencyBuffer: Uint8Array<ArrayBuffer> | null = null;
 
@@ -246,6 +247,7 @@ export class SoundscapeAudioEngine {
     }
 
     const ctx = await this.ensureContext();
+    this.cancelFadeOut();
     if (this.masterGain && this.masterGain.gain.value < 0.005 && this.masterVolume > 0) {
       this.masterGain.gain.cancelScheduledValues(ctx.currentTime);
       this.masterGain.gain.setTargetAtTime(this.masterVolume, ctx.currentTime, 0.12);
@@ -380,7 +382,20 @@ export class SoundscapeAudioEngine {
     }
   }
 
+  cancelFadeOut(): void {
+    if (this.fadeTimerId !== null) {
+      window.clearTimeout(this.fadeTimerId);
+      this.fadeTimerId = null;
+    }
+    if (this.ctx && this.masterGain) {
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(this.masterVolume, now, 0.1);
+    }
+  }
+
   fadeOutAndStop(durationSeconds = 6, onComplete?: () => void): void {
+    this.cancelFadeOut();
     if (!this.ctx || !this.masterGain || this.tracks.size === 0) {
       this.stopAll();
       onComplete?.();
@@ -392,7 +407,8 @@ export class SoundscapeAudioEngine {
     this.masterGain.gain.setValueAtTime(Math.max(0.001, this.masterGain.gain.value), now);
     this.masterGain.gain.exponentialRampToValueAtTime(0.0001, now + durationSeconds);
 
-    window.setTimeout(() => {
+    this.fadeTimerId = window.setTimeout(() => {
+      this.fadeTimerId = null;
       this.stopAll();
       if (this.ctx && this.masterGain) {
         this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);

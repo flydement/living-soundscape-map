@@ -105,6 +105,9 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
       </div>
     </section>
 
+    <!-- 分类筛选条 -->
+    <div id="mixer-cat-bar" class="mixer-filter-bar pill-group" role="group" aria-label="按类别筛选声轨"></div>
+
     <!-- 多轨推子矩阵 -->
     <section class="mixer-channels-grid" id="mixer-channels-grid" aria-label="多轨声景推子列表"></section>
   `;
@@ -122,7 +125,9 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   const reverbSlider = root.querySelector<HTMLInputElement>('#mixer-reverb')!;
   const reverbVal = root.querySelector<HTMLSpanElement>('#mixer-reverb-val')!;
   const channelsGrid = root.querySelector<HTMLElement>('#mixer-channels-grid')!;
+  const catBarEl = root.querySelector<HTMLDivElement>('#mixer-cat-bar')!;
   const saveForm = root.querySelector<HTMLFormElement>('#mixer-save-form')!;
+  let categoryFilter: 'all' | 'nature' | 'city' | 'indoor' | 'custom' = 'all';
 
   const stopVisualizer = startOscilloscopeLoop(canvas, (dbText) => {
     dbEl.textContent = dbText;
@@ -231,13 +236,29 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     if (document.activeElement !== reverbSlider) reverbSlider.value = String(rPct);
     reverbVal.textContent = rPct < 6 ? '干声' : rPct < 45 ? `微润 ${rPct}%` : `大厅回响 ${rPct}%`;
 
-    const visibleTracks = activeOnly ? tracks.filter((t) => appStore.getTrackState(t.id).active) : tracks;
+    const cats: Array<'all' | 'nature' | 'city' | 'indoor' | 'custom'> = ['all', 'nature', 'city', 'indoor', 'custom'];
+    catBarEl.innerHTML = cats
+      .map((c) => {
+        const count =
+          c === 'all' ? tracks.length : tracks.filter((t) => t.category === c).length;
+        return `
+          <button
+            class="filter-pill ${categoryFilter === c ? 'is-active' : ''}"
+            data-mixer-cat="${c}"
+            type="button"
+          >${CATEGORY_META[c].label} (${count})</button>
+        `;
+      })
+      .join('');
+
+    const byCat = categoryFilter === 'all' ? tracks : tracks.filter((t) => t.category === categoryFilter);
+    const visibleTracks = activeOnly ? byCat.filter((t) => appStore.getTrackState(t.id).active) : byCat;
 
     if (visibleTracks.length === 0) {
       renderedTrackKey = '__empty__';
       channelsGrid.innerHTML = `
         <div class="surface-card empty-block" style="grid-column:1 / -1;">
-          <p style="margin:0 0 12px;">当前没有运行中的声轨。可以点击下方按钮随机组合灵感，或关闭「仅看运行中」查看全部 ${tracks.length} 轨。</p>
+          <p style="margin:0 0 12px;">当前筛选下没有声轨。可以点击下方按钮随机组合灵感，或重置筛选查看全部 ${tracks.length} 轨。</p>
           <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
             <button id="empty-random-mix" class="btn btn-primary btn-sm" type="button">🎲 随机灵感混音</button>
             <button id="empty-show-all" class="btn btn-outline btn-sm" type="button">显示全部声轨</button>
@@ -332,6 +353,13 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     });
   };
 
+  catBarEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-mixer-cat]');
+    if (!btn) return;
+    categoryFilter = btn.dataset.mixerCat as 'all' | 'nature' | 'city' | 'indoor' | 'custom';
+    renderChannels();
+  });
+
   activeOnlyBtn.addEventListener('click', () => {
     activeOnly = !activeOnly;
     renderChannels();
@@ -345,6 +373,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     }
     if (target.closest('#empty-show-all')) {
       activeOnly = false;
+      categoryFilter = 'all';
       renderChannels();
       return;
     }

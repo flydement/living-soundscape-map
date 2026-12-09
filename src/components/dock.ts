@@ -117,6 +117,18 @@ export function mountGlobalDock(container: HTMLElement): () => void {
     }
   };
 
+  const handleOutsidePointerDown = (e: PointerEvent) => {
+    if (!mobileVolSheet.hidden && !container.contains(e.target as Node)) {
+      mobileVolSheet.hidden = true;
+      mobileVolBtn.classList.remove('is-active');
+    }
+  };
+  document.addEventListener('pointerdown', handleOutsidePointerDown);
+
   sync();
-  return appStore.subscribe(sync);
+  const unsub = appStore.subscribe(sync);
+  return () => {
+    unsub();
+    document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  };
 }

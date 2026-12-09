@@ -128,6 +128,8 @@ export function renderMapPage(root: HTMLElement): () => void {
             <g id="map-pins-layer"></g>
           </svg>
         </div>
+
+        <div id="map-quick-strip" class="map-quick-strip" aria-label="快捷地标选择"></div>
       </div>
 
       <!-- 右侧：地标声景故事与空间调节面板 -->
@@ -137,6 +139,7 @@ export function renderMapPage(root: HTMLElement): () => void {
 
   const svg = root.querySelector<SVGSVGElement>('#city-map-svg')!;
   const pinsLayer = root.querySelector<SVGGElement>('#map-pins-layer')!;
+  const quickStripEl = root.querySelector<HTMLDivElement>('#map-quick-strip')!;
   const coordsEl = root.querySelector<HTMLSpanElement>('#map-coords-readout')!;
   const catPillsEl = root.querySelector<HTMLDivElement>('#map-cat-pills')!;
   const inspectorEl = root.querySelector<HTMLElement>('#map-inspector')!;
@@ -377,9 +380,38 @@ export function renderMapPage(root: HTMLElement): () => void {
     navigateTo('collect', { x, y });
   });
 
+  const renderQuickStrip = () => {
+    const tracks = getVisibleTracks();
+    quickStripEl.innerHTML = tracks
+      .map((t) => {
+        const st = appStore.getTrackState(t.id);
+        const isSelected = appStore.selectedMapTrackId === t.id;
+        return `
+          <button
+            class="map-quick-chip ${st.active ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}"
+            data-quick-track="${esc(t.id)}"
+            type="button"
+          >
+            <span class="status-led ${st.active ? 'is-live' : ''}"></span>
+            <span>${esc(t.shortName)}</span>
+          </button>
+        `;
+      })
+      .join('');
+  };
+
+  quickStripEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-quick-track]');
+    if (!btn) return;
+    const id = btn.dataset.quickTrack!;
+    appStore.selectedMapTrackId = id;
+    void appStore.toggleTrack(id);
+  });
+
   const sync = () => {
     renderCategoryPills();
     renderPins();
+    renderQuickStrip();
     renderInspector();
   };
 

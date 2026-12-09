@@ -33,6 +33,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
     <div class="surface-card focus-sanctuary">
       <div class="focus-utility-row">
         <button id="focus-breath-btn" class="filter-pill" type="button">🫁 4-4-6 呼吸引导</button>
+        <button id="focus-wakelock-btn" class="filter-pill" type="button">☀️ 屏幕常亮</button>
         <button id="focus-fullscreen-btn" class="filter-pill" type="button">⛶ 沉浸全屏</button>
       </div>
 
@@ -83,8 +84,71 @@ export function renderFocusPage(root: HTMLElement): () => void {
   const breathPill = root.querySelector<HTMLDivElement>('#breath-guide-pill')!;
   const breathText = root.querySelector<HTMLSpanElement>('#breath-phase-text')!;
   const fullscreenBtn = root.querySelector<HTMLButtonElement>('#focus-fullscreen-btn')!;
+  const wakeLockBtn = root.querySelector<HTMLButtonElement>('#focus-wakelock-btn')!;
 
   const stopOrb = startFocusOrbLoop(orbCanvas);
+
+  // 屏幕常亮（Screen Wake Lock API，适合手机端专注计时与呼吸引导）
+  type WakeLockSentinelLike = { release: () => Promise<void> };
+  const navWithWakeLock = navigator as Navigator & {
+    wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+  };
+  let wakeLockEnabled = false;
+  let wakeLockSentinel: WakeLockSentinelLike | null = null;
+
+  const acquireWakeLock = async (silent = false) => {
+    if (!navWithWakeLock.wakeLock) {
+      if (!silent) showToast('当前浏览器不支持屏幕常亮接口', 'error');
+      wakeLockEnabled = false;
+      wakeLockBtn.classList.remove('is-active');
+      return;
+    }
+    try {
+      wakeLockSentinel = await navWithWakeLock.wakeLock.request('screen');
+      wakeLockBtn.classList.add('is-active');
+      wakeLockBtn.textContent = '☀️ 屏幕常亮中';
+      if (!silent) showToast('已开启屏幕常亮，专注计时不息屏 ☀️');
+    } catch {
+      wakeLockEnabled = false;
+      wakeLockBtn.classList.remove('is-active');
+      wakeLockBtn.textContent = '☀️ 屏幕常亮';
+      if (!silent) showToast('屏幕常亮请求被系统拒绝', 'error');
+    }
+  };
+
+  const releaseWakeLock = async (silent = false) => {
+    if (wakeLockSentinel) {
+      try {
+        await wakeLockSentinel.release();
+      } catch {
+        // ignore
+      }
+      wakeLockSentinel = null;
+    }
+    wakeLockBtn.classList.remove('is-active');
+    wakeLockBtn.textContent = '☀️ 屏幕常亮';
+    if (!silent) showToast('已关闭屏幕常亮');
+  };
+
+  if (!navWithWakeLock.wakeLock) {
+    wakeLockBtn.hidden = true;
+  }
+
+  wakeLockBtn.addEventListener('click', () => {
+    wakeLockEnabled = !wakeLockEnabled;
+    if (wakeLockEnabled) {
+      void acquireWakeLock(false);
+    } else {
+      void releaseWakeLock(false);
+    }
+  });
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'visible' && wakeLockEnabled) {
+      void acquireWakeLock(true);
+    }
+  };
+  document.addEventListener('visibilitychange', handleVisibilityChange);
 
   // 4-4-6 呼吸引导（14 秒一周期：吸气 4s -> 屏息 4s -> 呼气 6s）
   const updateBreathPrompt = () => {
@@ -247,7 +311,10 @@ export function renderFocusPage(root: HTMLElement): () => void {
     stopOrb();
     unsub();
     if (breathTimer) window.clearInterval(breathTimer);
+    wakeLockEnabled = false;
+    void releaseWakeLock(true);
     document.body.classList.remove('is-immersive-focus');
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
     document.removeEventListener('fullscreenchange', syncFullscreenBtn);
   };
 }

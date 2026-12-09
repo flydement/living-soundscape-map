@@ -143,7 +143,7 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
 
           <div id="form-error-banner" class="error-banner" hidden></div>
 
-          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:6px;">
+          <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:6px;">
             <button id="btn-cancel-collect" class="btn btn-outline" type="button">取消</button>
             <button id="btn-submit-collect" class="btn btn-primary" type="submit" disabled>
               📍 钉上地图并加入混音

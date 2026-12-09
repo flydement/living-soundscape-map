@@ -14,6 +14,12 @@ import type {
 const LS_KEY = 'living_soundscape_v2';
 const LEGACY_RECIPES_KEY = 'living_soundscape_recipes_v1';
 
+interface LastMixSnapshot {
+  mix: Record<string, number>;
+  pans: Record<string, number>;
+  label: string;
+}
+
 interface PersistedData {
   theme: ThemeMode;
   masterVolume: number;
@@ -23,6 +29,7 @@ interface PersistedData {
   focusMinutesToday: number;
   savedRecipes: SceneRecipe[];
   customTracks: SoundscapeTrack[];
+  lastMix?: LastMixSnapshot | null;
 }
 
 type Listener = () => void;
@@ -45,6 +52,7 @@ class AppStore {
 
   customTracks: SoundscapeTrack[] = [];
   savedRecipes: SceneRecipe[] = [];
+  lastMix: LastMixSnapshot | null = null;
   trackStates = new Map<string, TrackRuntimeState>();
   soloTrackId: string | null = null;
   activePresetId: string | null = null;
@@ -73,6 +81,7 @@ class AppStore {
   }
 
   emit(): void {
+    this._syncMediaSession();
     this.listeners.forEach((fn) => fn());
   }
 
@@ -106,6 +115,7 @@ class AppStore {
     this.engine.setMasterVolume(this.masterVolume);
     this.engine.setWarmth(this.warmth);
     this.engine.setReverb(this.reverb);
+    this._initMediaSessionHandlers();
 
     for (const ct of this.customTracks) {
       const blob = await getAudioBlob(ct.id);
@@ -150,6 +160,7 @@ class AppStore {
 
     try {
       await this.engine.setTrackState(trackId, nextActive, st.volume, st.pan);
+      this._captureLastMix();
     } catch (err) {
       st.active = false;
       showToast(err instanceof Error ? err.message : '音频启动失败，请重试', 'error');
@@ -242,6 +253,26 @@ class AppStore {
 
   async toggleMuteOrStartDefault(): Promise<void> {
     if (this.getActiveTracks().length === 0) {
+      if (this.lastMix && Object.keys(this.lastMix.mix).length > 0) {
+        const validMix: Record<string, number> = {};
+        for (const [id, vol] of Object.entries(this.lastMix.mix)) {
+          if (this.getTrackById(id)) validMix[id] = vol;
+        }
+        if (Object.keys(validMix).length > 0) {
+          await this.applyRecipe({
+            id: 'last-mix-restore',
+            name: this.lastMix.label || '上次混音',
+            tag: '上次记忆',
+            desc: '',
+            mix: validMix,
+            pans: this.lastMix.pans,
+          });
+          this.activePresetId = null;
+          showToast(`已恢复上次声景「${this.lastMix.label || '上次混音'}」`, 'success');
+          this.emit();
+          return;
+        }
+      }
       await this.applyRecipe(BUILTIN_PRESETS[0]);
       showToast(`已一键启动默认声景「${BUILTIN_PRESETS[0].name}」`, 'success');
       return;
@@ -283,6 +314,7 @@ class AppStore {
       }
     }
     this.activePresetId = recipe.id;
+    this._captureLastMix(recipe.name);
     this.emit();
   }
 
@@ -474,6 +506,9 @@ class AppStore {
       window.clearInterval(this.timerInterval);
       this.timerInterval = null;
     }
+    if (this.timer.fading) {
+      this.engine.cancelFadeOut();
+    }
     this.timer = {
       ...this.timer,
       running: false,
@@ -555,6 +590,7 @@ class AppStore {
         }
         this.savedRecipes = Array.isArray(parsed.savedRecipes) ? parsed.savedRecipes : [];
         this.customTracks = Array.isArray(parsed.customTracks) ? parsed.customTracks : [];
+        this.lastMix = parsed.lastMix && typeof parsed.lastMix === 'object' ? parsed.lastMix : null;
         return;
       }
       // 平滑迁移 v1 配方
@@ -570,6 +606,68 @@ class AppStore {
     }
   }
 
+  private _captureLastMix(preferredLabel?: string): void {
+    const active = this.getActiveTracks();
+    if (active.length === 0) return;
+    const mix: Record<string, number> = {};
+    const pans: Record<string, number> = {};
+    active.forEach((t) => {
+      const st = this.getTrackState(t.id);
+      mix[t.id] = Math.round(st.volume * 100) / 100;
+      pans[t.id] = Math.round(st.pan * 100) / 100;
+    });
+    const label = preferredLabel || active.map((t) => t.shortName).slice(0, 3).join(' · ');
+    this.lastMix = { mix, pans, label };
+    this._persist();
+  }
+
+  private _initMediaSessionHandlers(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.setActionHandler('play', () => {
+        if (this.getActiveTracks().length === 0 || this.isMuted) {
+          void this.toggleMuteOrStartDefault();
+        }
+      });
+      navigator.mediaSession.setActionHandler('pause', () => {
+        if (this.getActiveTracks().length > 0 && !this.isMuted) {
+          void this.toggleMuteOrStartDefault();
+        }
+      });
+      navigator.mediaSession.setActionHandler('stop', () => {
+        this.clearAllTracks();
+      });
+    } catch {
+      // ignore unsupported mediaSession actions
+    }
+  }
+
+  private _syncMediaSession(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      const active = this.getActiveTracks();
+      if (active.length === 0) {
+        navigator.mediaSession.playbackState = 'none';
+        return;
+      }
+      navigator.mediaSession.playbackState = this.isMuted ? 'paused' : 'playing';
+      if (typeof MediaMetadata !== 'undefined') {
+        const preset = [...BUILTIN_PRESETS, ...this.savedRecipes].find((p) => p.id === this.activePresetId);
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: preset ? preset.name : active.map((t) => t.shortName).slice(0, 3).join(' · '),
+          artist: '角落留声机 · Living Soundscape Map',
+          album: this.timer.running
+            ? this.timer.mode === 'sleep'
+              ? '助眠渐隐声场'
+              : '番茄专注声场'
+            : '多轨环境声景',
+        });
+      }
+    } catch {
+      // ignore mediaSession errors
+    }
+  }
+
   private _persist(): void {
     const payload: PersistedData = {
       theme: this.theme,
@@ -580,6 +678,7 @@ class AppStore {
       focusMinutesToday: this.focusMinutesToday,
       savedRecipes: this.savedRecipes,
       customTracks: this.customTracks,
+      lastMix: this.lastMix,
     };
     try {
       localStorage.setItem(LS_KEY, JSON.stringify(payload));

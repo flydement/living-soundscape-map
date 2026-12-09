@@ -1736,3 +1736,64 @@ body.is-immersive-focus .page-head-row {
 body.is-immersive-focus .route-outlet {
   padding-top: 16px;
 }
+
+/* 地图下方快捷地标选择条（方便手机端精准点选 18 组声景） */
+.map-quick-strip {
+  padding: 12px 14px;
+  border-top: 1px solid var(--border-light);
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.map-quick-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.map-quick-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-light);
+  background: var(--bg-page);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: var(--ease);
+}
+
+.map-quick-chip.is-selected {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.map-quick-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+/* 混音台分类筛选栏 */
+.mixer-filter-bar {
+  margin-bottom: 14px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.mixer-filter-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.mixer-filter-bar .filter-pill {
+  flex: 0 0 auto;
+}
