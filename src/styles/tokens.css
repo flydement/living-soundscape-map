@@ -1,7 +1,8 @@
 /* ==========================================================================
-   角落留声机 · Living Soundscape Map v2.0 双主题声学设计系统
-   - 晨雾声学馆（默认亮色）：纯瓷白 × 冷灰石面 × 深青黛 × 暖陶橘（零淡黄）
-   - 夜幕声场室（暗色切换）：黑曜石蓝 × 荧光青绿 × 柔暖橘灯
+   角落留声机 · Living Soundscape Map v3.0 三主题声学设计系统
+   - 晨雾声学馆（默认亮色）：纯瓷白 × 冷灰石面 × 深青黛 × 暖陶橘
+   - 夜幕声场室（暗色模式）：黑曜石蓝 × 荧光青绿 × 柔暖橘灯
+   - 琥珀助眠室（护眼低蓝光）：深焙黑曜 × 暖琥珀光 × 柔焦护眼
    ========================================================================== */
 
 :root {
@@ -100,4 +101,48 @@
   --map-block-stroke: rgba(148, 163, 184, 0.18);
   --map-road: #223041;
   --map-label: #94a3b8;
+}
+
+[data-theme="sleep"] {
+  --bg-page: #0c0907;
+  --bg-surface: #16110e;
+  --bg-subtle: #231b16;
+  --bg-hover: #2e241d;
+
+  --text-primary: #f5e6d3;
+  --text-secondary: #d4bfa8;
+  --text-muted: #9a836d;
+
+  --accent: #e5933a;
+  --accent-bright: #f5b056;
+  --accent-hover: #d97706;
+  --accent-soft: rgba(229, 147, 58, 0.14);
+  --accent-border: rgba(229, 147, 58, 0.36);
+
+  --live: #f97316;
+  --live-soft: rgba(249, 115, 22, 0.16);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+
+  --border-light: rgba(245, 222, 195, 0.08);
+  --border-strong: rgba(245, 222, 195, 0.16);
+
+  --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 14px 34px rgba(0, 0, 0, 0.54);
+  --shadow-lg: 0 28px 60px rgba(0, 0, 0, 0.72);
+
+  --header-bg: rgba(12, 9, 7, 0.9);
+  --dock-bg: rgba(22, 17, 14, 0.96);
+
+  /* Architectural Blueprint Vector Map Tokens (Warm Sleep) */
+  --map-terrain: #110d0a;
+  --map-grid: rgba(212, 191, 168, 0.1);
+  --map-water: #1e1812;
+  --map-water-stroke: #b57b42;
+  --map-park: #1a1811;
+  --map-park-stroke: #a18852;
+  --map-block: #1d1612;
+  --map-block-stroke: rgba(212, 191, 168, 0.14);
+  --map-road: #2a211a;
+  --map-label: #9a836d;
 }

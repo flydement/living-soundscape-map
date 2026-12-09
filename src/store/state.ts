@@ -1,8 +1,9 @@
 import { SoundscapeAudioEngine } from '../audio/engine';
-import { BUILTIN_PRESETS, BUILTIN_TRACKS } from '../data/soundscapes';
+import { BINAURAL_META, BUILTIN_PRESETS, BUILTIN_TRACKS } from '../data/soundscapes';
 import { showToast } from '../components/toast';
 import { deleteAudioBlob, getAudioBlob, putAudioBlob } from './audioDb';
 import type {
+  BinauralMode,
   SceneRecipe,
   SoundscapeTrack,
   ThemeMode,
@@ -25,6 +26,11 @@ interface PersistedData {
   masterVolume: number;
   warmth: number;
   reverb: number;
+  organicDrift?: boolean;
+  binauralVolume?: number;
+  timerFadeSeconds?: number;
+  focusChime?: boolean;
+  favoriteRecipeIds?: string[];
   focusDate: string;
   focusMinutesToday: number;
   savedRecipes: SceneRecipe[];
@@ -45,6 +51,12 @@ class AppStore {
   masterVolume = 0.8;
   warmth = 0; // 0..1
   reverb = 0.18; // 0..1
+  organicDrift = false;
+  binauralMode: BinauralMode = 'off';
+  binauralVolume = 0.22;
+  timerFadeSeconds = 7;
+  focusChime = true;
+  favoriteRecipeIds: string[] = [];
   focusDate = todayKey();
   focusMinutesToday = 0;
   isMuted = false;
@@ -62,6 +74,7 @@ class AppStore {
     mode: 'focus',
     totalSeconds: 0,
     remainingSeconds: 0,
+    fadeSeconds: 7,
     running: false,
     fading: false,
   };
@@ -115,6 +128,7 @@ class AppStore {
     this.engine.setMasterVolume(this.masterVolume);
     this.engine.setWarmth(this.warmth);
     this.engine.setReverb(this.reverb);
+    this.engine.setOrganicDrift(this.organicDrift);
     this._initMediaSessionHandlers();
 
     for (const ct of this.customTracks) {
@@ -131,13 +145,115 @@ class AppStore {
     document.documentElement.dataset.theme = mode;
     this._persist();
     if (notify) {
-      showToast(mode === 'dark' ? '已切换至夜幕声场室暗色模式' : '已切换至晨雾声学馆亮色模式');
+      const label =
+        mode === 'sleep'
+          ? '已切换至琥珀助眠护眼模式（极低蓝光）🕯️'
+          : mode === 'dark'
+          ? '已切换至夜幕声场室暗色模式 🌙'
+          : '已切换至晨雾声学馆亮色模式 ☀️';
+      showToast(label);
     }
     this.emit();
   }
 
   setVizMode(mode: VisualizerMode): void {
     this.vizMode = mode;
+    this.emit();
+  }
+
+  setOrganicDrift(enabled: boolean, notify = true): void {
+    this.organicDrift = Boolean(enabled);
+    this.engine.setOrganicDrift(this.organicDrift);
+    this._persist();
+    if (notify) {
+      showToast(
+        this.organicDrift
+          ? '🌿 已开启动态呼吸声场（音量与声像随风温柔起伏）'
+          : '已关闭动态呼吸声场，恢复恒定电平'
+      );
+    }
+    this.emit();
+  }
+
+  async setBinauralMode(mode: BinauralMode, notify = true): Promise<void> {
+    this.binauralMode = mode;
+    try {
+      await this.engine.setBinaural(mode, this.binauralVolume);
+      if (notify) {
+        const meta = BINAURAL_META[mode];
+        showToast(
+          mode === 'off'
+            ? '已关闭双耳脑波辅助'
+            : `🎧 已开启 ${meta.label} (${meta.hz}) · 建议佩戴耳机`,
+          mode === 'off' ? 'info' : 'success'
+        );
+      }
+    } catch {
+      this.binauralMode = 'off';
+      showToast('双耳脑波启动失败，请先点击任意声音授权音频', 'error');
+    }
+    this.emit();
+  }
+
+  setBinauralVolume(vol: number): void {
+    this.binauralVolume = Math.max(0, Math.min(1, vol));
+    this.engine.setBinauralVolume(this.binauralVolume);
+    this._persist();
+    this.emit();
+  }
+
+  setTimerFadeSeconds(seconds: number): void {
+    this.timerFadeSeconds = Math.max(5, Math.min(120, Math.round(seconds)));
+    this.timer.fadeSeconds = this.timerFadeSeconds;
+    this._persist();
+    this.emit();
+  }
+
+  setFocusChime(enabled: boolean): void {
+    this.focusChime = Boolean(enabled);
+    this._persist();
+    showToast(this.focusChime ? '🔔 专注结束将轻敲颂钵提醒' : '🔕 已关闭专注结束提示音');
+    this.emit();
+  }
+
+  isFavoriteRecipe(id: string): boolean {
+    return this.favoriteRecipeIds.includes(id);
+  }
+
+  toggleFavoriteRecipe(id: string): void {
+    if (this.favoriteRecipeIds.includes(id)) {
+      this.favoriteRecipeIds = this.favoriteRecipeIds.filter((x) => x !== id);
+      showToast('已取消收藏置顶');
+    } else {
+      this.favoriteRecipeIds = [id, ...this.favoriteRecipeIds];
+      showToast('★ 已收藏并置顶该场景配方', 'success');
+    }
+    this._persist();
+    this.emit();
+  }
+
+  resetAllPans(): void {
+    this.trackStates.forEach((st, id) => {
+      st.pan = 0;
+      this.engine.setTrackPan(id, 0);
+    });
+    showToast('已将全部声轨声像归中 (C)');
+    this.emit();
+  }
+
+  async balanceActiveLevels(): Promise<void> {
+    const active = this.getActiveTracks();
+    if (active.length === 0) {
+      showToast('当前没有运行中的声轨', 'error');
+      return;
+    }
+    const targetVol = active.length <= 2 ? 0.58 : active.length === 3 ? 0.48 : 0.4;
+    for (const t of active) {
+      const st = this.getTrackState(t.id);
+      st.volume = targetVol;
+      await this.engine.setTrackState(t.id, true, st.volume, st.pan);
+    }
+    showToast(`已自动均衡 ${active.length} 条运行声轨电平至 ${Math.round(targetVol * 100)}%`, 'success');
     this.emit();
   }
 
@@ -178,7 +294,6 @@ class AppStore {
   async toggleSolo(trackId: string): Promise<void> {
     if (this.soloTrackId === trackId) {
       this.soloTrackId = null;
-      // Restore all active tracks
       for (const track of this.getAllTracks()) {
         const st = this.getTrackState(track.id);
         await this.engine.setTrackState(track.id, st.active, st.volume, st.pan);
@@ -286,6 +401,7 @@ class AppStore {
   clearAllTracks(): void {
     this.soloTrackId = null;
     this.activePresetId = null;
+    this.binauralMode = 'off';
     this.engine.stopAll();
     this.trackStates.forEach((st) => {
       st.active = false;
@@ -350,6 +466,7 @@ class AppStore {
 
   deleteSavedRecipe(id: string): void {
     this.savedRecipes = this.savedRecipes.filter((r) => r.id !== id);
+    this.favoriteRecipeIds = this.favoriteRecipeIds.filter((x) => x !== id);
     if (this.activePresetId === id) this.activePresetId = null;
     this._persist();
     this.emit();
@@ -431,14 +548,16 @@ class AppStore {
     return true;
   }
 
-  /* 专注与助眠定时（结束前 7 秒平滑淡出） */
+  /* 专注与助眠定时（支持 7s / 30s / 60s 自定义平滑淡出） */
   startTimer(minutes: number, mode: 'focus' | 'sleep' = 'focus'): void {
     this.cancelTimer(false);
     const total = Math.max(60, Math.round(minutes * 60));
+    const fadeSec = Math.min(this.timerFadeSeconds, Math.max(5, Math.floor(total * 0.4)));
     this.timer = {
       mode,
       totalSeconds: total,
       remainingSeconds: total,
+      fadeSeconds: fadeSec,
       running: true,
       fading: false,
     };
@@ -466,19 +585,23 @@ class AppStore {
         this._persist();
       }
 
-      if (this.timer.remainingSeconds === 7 && !this.timer.fading) {
+      if (this.timer.remainingSeconds === fadeSec && !this.timer.fading) {
         this.timer.fading = true;
-        this.engine.fadeOutAndStop(6.5, () => {
+        this.engine.fadeOutAndStop(Math.max(4, fadeSec - 0.5), () => {
           this.trackStates.forEach((st) => {
             st.active = false;
           });
           this.activePresetId = null;
+          this.binauralMode = 'off';
           this.timer.running = false;
           this.timer.fading = false;
           this.timer.remainingSeconds = 0;
           if (this.timerInterval) {
             window.clearInterval(this.timerInterval);
             this.timerInterval = null;
+          }
+          if (mode === 'focus' && this.focusChime) {
+            void this.engine.playCompletionChime();
           }
           showToast(
             mode === 'sleep' ? '助眠声景已温柔淡出，晚安 🌙' : '专注计时完成，声景已柔和收尾 ✨',
@@ -495,7 +618,7 @@ class AppStore {
     }, 1000);
 
     showToast(
-      `已开启 ${minutes} 分钟${mode === 'sleep' ? '助眠渐隐' : '番茄专注'}定时`,
+      `已开启 ${minutes} 分钟${mode === 'sleep' ? '助眠渐隐' : '番茄专注'}定时（尾声 ${fadeSec}s 淡出）`,
       'success'
     );
     this.emit();
@@ -524,13 +647,18 @@ class AppStore {
     return JSON.stringify(
       {
         app: 'living-soundscape-map',
-        version: 2,
+        version: 3,
         exportedAt: new Date().toISOString(),
         data: {
           theme: this.theme,
           masterVolume: this.masterVolume,
           warmth: this.warmth,
           reverb: this.reverb,
+          organicDrift: this.organicDrift,
+          binauralVolume: this.binauralVolume,
+          timerFadeSeconds: this.timerFadeSeconds,
+          focusChime: this.focusChime,
+          favoriteRecipeIds: this.favoriteRecipeIds,
           savedRecipes: this.savedRecipes,
         },
       },
@@ -546,7 +674,10 @@ class AppStore {
     if (Array.isArray(src.savedRecipes)) {
       this.savedRecipes = src.savedRecipes;
     }
-    if (src.theme === 'light' || src.theme === 'dark') {
+    if (Array.isArray(src.favoriteRecipeIds)) {
+      this.favoriteRecipeIds = src.favoriteRecipeIds;
+    }
+    if (src.theme === 'light' || src.theme === 'dark' || src.theme === 'sleep') {
       this.applyTheme(src.theme, false);
     }
     if (typeof src.masterVolume === 'number') {
@@ -557,6 +688,15 @@ class AppStore {
     }
     if (typeof src.reverb === 'number') {
       this.setReverb(src.reverb);
+    }
+    if (typeof src.organicDrift === 'boolean') {
+      this.setOrganicDrift(src.organicDrift, false);
+    }
+    if (typeof src.timerFadeSeconds === 'number') {
+      this.setTimerFadeSeconds(src.timerFadeSeconds);
+    }
+    if (typeof src.focusChime === 'boolean') {
+      this.focusChime = src.focusChime;
     }
     this._persist();
     this.emit();
@@ -579,10 +719,21 @@ class AppStore {
       const raw = localStorage.getItem(LS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PersistedData>;
-        this.theme = parsed.theme === 'dark' ? 'dark' : 'light';
+        this.theme =
+          parsed.theme === 'dark' || parsed.theme === 'sleep' ? parsed.theme : 'light';
         this.masterVolume = typeof parsed.masterVolume === 'number' ? parsed.masterVolume : 0.8;
         this.warmth = typeof parsed.warmth === 'number' ? parsed.warmth : 0;
         this.reverb = typeof parsed.reverb === 'number' ? parsed.reverb : 0.18;
+        this.organicDrift = Boolean(parsed.organicDrift);
+        this.binauralVolume =
+          typeof parsed.binauralVolume === 'number' ? parsed.binauralVolume : 0.22;
+        this.timerFadeSeconds =
+          typeof parsed.timerFadeSeconds === 'number' ? parsed.timerFadeSeconds : 7;
+        this.timer.fadeSeconds = this.timerFadeSeconds;
+        this.focusChime = typeof parsed.focusChime === 'boolean' ? parsed.focusChime : true;
+        this.favoriteRecipeIds = Array.isArray(parsed.favoriteRecipeIds)
+          ? parsed.favoriteRecipeIds
+          : [];
         const key = todayKey();
         if (parsed.focusDate === key && typeof parsed.focusMinutesToday === 'number') {
           this.focusDate = key;
@@ -593,7 +744,6 @@ class AppStore {
         this.lastMix = parsed.lastMix && typeof parsed.lastMix === 'object' ? parsed.lastMix : null;
         return;
       }
-      // 平滑迁移 v1 配方
       const legacyRecipes = localStorage.getItem(LEGACY_RECIPES_KEY);
       if (legacyRecipes) {
         const list = JSON.parse(legacyRecipes) as SceneRecipe[];
@@ -652,7 +802,9 @@ class AppStore {
       }
       navigator.mediaSession.playbackState = this.isMuted ? 'paused' : 'playing';
       if (typeof MediaMetadata !== 'undefined') {
-        const preset = [...BUILTIN_PRESETS, ...this.savedRecipes].find((p) => p.id === this.activePresetId);
+        const preset = [...BUILTIN_PRESETS, ...this.savedRecipes].find(
+          (p) => p.id === this.activePresetId
+        );
         navigator.mediaSession.metadata = new MediaMetadata({
           title: preset ? preset.name : active.map((t) => t.shortName).slice(0, 3).join(' · '),
           artist: '角落留声机 · Living Soundscape Map',
@@ -674,6 +826,11 @@ class AppStore {
       masterVolume: this.masterVolume,
       warmth: this.warmth,
       reverb: this.reverb,
+      organicDrift: this.organicDrift,
+      binauralVolume: this.binauralVolume,
+      timerFadeSeconds: this.timerFadeSeconds,
+      focusChime: this.focusChime,
+      favoriteRecipeIds: this.favoriteRecipeIds,
       focusDate: this.focusDate,
       focusMinutesToday: this.focusMinutesToday,
       savedRecipes: this.savedRecipes,

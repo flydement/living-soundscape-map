@@ -8,9 +8,16 @@ import { renderMixerPage } from './pages/mixerPage';
 import { renderScenesPage } from './pages/scenesPage';
 import { renderFocusPage } from './pages/focusPage';
 import { renderCollectPage } from './pages/collectPage';
-import type { RouteName } from './types';
+import type { RouteName, ThemeMode } from './types';
 
 let currentUnmount: (() => void) | null = null;
+
+const THEME_CYCLE: ThemeMode[] = ['light', 'dark', 'sleep'];
+const THEME_META: Record<ThemeMode, { icon: string; title: string; color: string }> = {
+  light: { icon: '☀️', title: '当前：晨雾亮色（点击切至夜幕暗色）', color: '#0f766e' },
+  dark: { icon: '🌙', title: '当前：夜幕暗色（点击切至琥珀助眠护眼）', color: '#0b1117' },
+  sleep: { icon: '🕯️', title: '当前：琥珀助眠护眼（点击切至晨雾亮色）', color: '#0c0907' },
+};
 
 function renderCurrentRoute(): void {
   const { route, params } = parseHashRoute(window.location.hash);
@@ -63,9 +70,15 @@ function updateTopBadges(): void {
   }
 
   const themeBtn = document.getElementById('btn-theme-toggle');
+  const meta = THEME_META[appStore.theme] || THEME_META.light;
   if (themeBtn) {
-    themeBtn.textContent = appStore.theme === 'dark' ? '☀️' : '🌙';
-    themeBtn.title = appStore.theme === 'dark' ? '切换至晨雾亮色主题' : '切换至夜幕暗色主题';
+    themeBtn.textContent = meta.icon;
+    themeBtn.title = meta.title;
+    themeBtn.setAttribute('aria-label', meta.title);
+  }
+  const themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.content = meta.color;
   }
 }
 
@@ -79,7 +92,9 @@ async function bootstrap(): Promise<void> {
   updateTopBadges();
 
   document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
-    appStore.applyTheme(appStore.theme === 'dark' ? 'light' : 'dark');
+    const idx = THEME_CYCLE.indexOf(appStore.theme);
+    const nextTheme = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
+    appStore.applyTheme(nextTheme);
   });
 
   window.addEventListener('hashchange', renderCurrentRoute);
@@ -111,6 +126,13 @@ async function bootstrap(): Promise<void> {
     window.location.hash = '#/map';
   } else {
     renderCurrentRoute();
+  }
+
+  // 注册离线 Service Worker（支持 PWA 安装与离线使用）
+  if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => undefined);
+    });
   }
 }
 

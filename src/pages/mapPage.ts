@@ -21,6 +21,7 @@ function panLabel(pan: number): string {
 
 export function renderMapPage(root: HTMLElement): () => void {
   let categoryFilter: 'all' | TrackCategory = 'all';
+  let searchQuery = '';
 
   root.innerHTML = `
     <div class="page-head-row">
@@ -40,6 +41,7 @@ export function renderMapPage(root: HTMLElement): () => void {
       <div class="surface-card map-card">
         <div class="map-card-bar">
           <span class="mono-tag">ARCHIVE MAP · ${BUILTIN_TRACKS.length} 内置地标</span>
+          <input id="map-search" class="inline-search-input map-search-input" type="search" placeholder="🔍 搜地标 / 天气 / 地点..." aria-label="搜索地图声景地标" />
           <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
         </div>
 
@@ -142,6 +144,7 @@ export function renderMapPage(root: HTMLElement): () => void {
   const quickStripEl = root.querySelector<HTMLDivElement>('#map-quick-strip')!;
   const coordsEl = root.querySelector<HTMLSpanElement>('#map-coords-readout')!;
   const catPillsEl = root.querySelector<HTMLDivElement>('#map-cat-pills')!;
+  const mapSearchInput = root.querySelector<HTMLInputElement>('#map-search')!;
   const inspectorEl = root.querySelector<HTMLElement>('#map-inspector')!;
 
   root.querySelector<HTMLButtonElement>('#map-go-collect')!.addEventListener('click', () => {
@@ -150,10 +153,24 @@ export function renderMapPage(root: HTMLElement): () => void {
   root.querySelector<HTMLButtonElement>('#map-random-mix')!.addEventListener('click', () => {
     void appStore.applyRandomInspirationMix();
   });
+  mapSearchInput.addEventListener('input', () => {
+    searchQuery = mapSearchInput.value.trim().toLowerCase();
+    renderPins();
+    renderQuickStrip();
+    renderInspector();
+  });
 
   const getVisibleTracks = (): SoundscapeTrack[] => {
-    const all = appStore.getAllTracks();
-    return categoryFilter === 'all' ? all : all.filter((t) => t.category === categoryFilter);
+    let list = appStore.getAllTracks();
+    if (categoryFilter !== 'all') {
+      list = list.filter((t) => t.category === categoryFilter);
+    }
+    if (searchQuery) {
+      list = list.filter((t) =>
+        `${t.name} ${t.shortName} ${t.location} ${t.weather} ${t.timeOfDay}`.toLowerCase().includes(searchQuery),
+      );
+    }
+    return list;
   };
 
   const renderCategoryPills = () => {
@@ -325,7 +342,7 @@ export function renderMapPage(root: HTMLElement): () => void {
         quote: currentTrack.story,
         badge: CATEGORY_META[currentTrack.category].label,
         tracks: tracksForCard,
-        theme: appStore.theme,
+        theme: appStore.theme === 'light' ? 'light' : 'dark',
       });
       showToast(`已生成「${currentTrack.name}」高清声景明信片 PNG 🖼️`, 'success');
     });

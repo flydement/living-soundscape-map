@@ -2,9 +2,11 @@ export type RouteName = 'map' | 'mixer' | 'scenes' | 'focus' | 'collect';
 
 export type TrackCategory = 'nature' | 'city' | 'indoor' | 'custom';
 
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark' | 'sleep';
 
 export type VisualizerMode = 'wave' | 'spectrum';
+
+export type BinauralMode = 'off' | 'delta' | 'theta' | 'alpha' | 'beta';
 
 export interface SoundscapeTrack {
   id: string;
@@ -44,6 +46,7 @@ export interface TimerState {
   mode: 'focus' | 'sleep';
   totalSeconds: number;
   remainingSeconds: number;
+  fadeSeconds: number;
   running: boolean;
   fading: boolean;
 }

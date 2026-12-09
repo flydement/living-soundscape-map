@@ -5,7 +5,7 @@ import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
 import type { SceneRecipe } from '../types';
 
-const RECIPE_TAGS = ['全部', '深度专注', '自然放空', '独处疗愈', '助眠小憩'] as const;
+const RECIPE_TAGS = ['全部', '★ 已收藏', '助眠小憩', '深度专注', '自然放空', '独处疗愈'] as const;
 
 function esc(s: string): string {
   return String(s ?? '')
@@ -17,12 +17,13 @@ function esc(s: string): string {
 
 export function renderScenesPage(root: HTMLElement): () => void {
   let activeTag: string = '全部';
+  let searchQuery = '';
 
   root.innerHTML = `
     <div class="page-head-row">
       <div>
         <h2 class="page-title">场景配方与私人声景档案</h2>
-        <p class="page-desc">一键唤醒 ${BUILTIN_PRESETS.length} 组精选城市生活与助眠瞬间，按心境筛选配方、导出声景明信片，并支持 JSON 跨设备备份。</p>
+        <p class="page-desc">一键唤醒 ${BUILTIN_PRESETS.length} 组精选生活与助眠配方，支持星标收藏置顶、搜索筛选、导出明信片与 JSON 跨设备备份。</p>
       </div>
       <div class="page-head-actions">
         <button id="scenes-export-btn" class="btn btn-outline btn-sm" type="button">💾 导出配方备份</button>
@@ -35,8 +36,9 @@ export function renderScenesPage(root: HTMLElement): () => void {
     <section class="section-block">
       <div class="section-subhead">
         <h3>✨ 策展生活场景配方（${BUILTIN_PRESETS.length} 组）</h3>
-        <div id="recipe-tag-filters" class="pill-group" role="tablist" aria-label="配方心境筛选"></div>
+        <input id="scenes-search" class="studio-input inline-search-input" type="search" placeholder="搜索配方名称或包含声音…" aria-label="搜索场景配方" />
       </div>
+      <div id="recipe-tag-filters" class="pill-group" style="margin-bottom:14px;" role="tablist" aria-label="配方心境筛选"></div>
       <div id="builtin-recipes-grid" class="recipes-grid"></div>
     </section>
 
@@ -66,6 +68,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
   `;
 
   const tagFilterEl = root.querySelector<HTMLDivElement>('#recipe-tag-filters')!;
+  const searchInput = root.querySelector<HTMLInputElement>('#scenes-search')!;
   const builtinGrid = root.querySelector<HTMLDivElement>('#builtin-recipes-grid')!;
   const userGrid = root.querySelector<HTMLDivElement>('#user-recipes-grid')!;
   const customGrid = root.querySelector<HTMLDivElement>('#custom-tracks-grid')!;
@@ -74,6 +77,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
 
   const renderRecipeCard = (r: SceneRecipe): string => {
     const isActive = appStore.activePresetId === r.id;
+    const isFav = appStore.isFavoriteRecipe(r.id);
     const bars = Object.entries(r.mix)
       .map(([id, vol]) => {
         const track = appStore.getTrackById(id);
@@ -92,7 +96,16 @@ export function renderScenesPage(root: HTMLElement): () => void {
       <article class="surface-card recipe-card ${isActive ? 'is-active' : ''}">
         <div class="recipe-card-top">
           <span class="badge-pill">${esc(r.tag || '场景')}</span>
-          ${isActive ? '<span class="live-chip">● 正在播放</span>' : ''}
+          <div style="display:flex; align-items:center; gap:6px;">
+            ${isActive ? '<span class="live-chip">● 正在播放</span>' : ''}
+            <button
+              class="fav-star-btn ${isFav ? 'is-fav' : ''}"
+              data-fav-recipe="${esc(r.id)}"
+              type="button"
+              title="${isFav ? '取消收藏置顶' : '收藏并置顶'}"
+              aria-label="${isFav ? '取消收藏' : '收藏配方'}"
+            >${isFav ? '★' : '☆'}</button>
+          </div>
         </div>
         <h4 class="recipe-card-title">${esc(r.name)}</h4>
         <p class="recipe-card-desc">${esc(r.desc)}</p>
@@ -124,12 +137,33 @@ export function renderScenesPage(root: HTMLElement): () => void {
       `
     ).join('');
 
-    const filteredBuiltins =
-      activeTag === '全部'
-        ? BUILTIN_PRESETS
-        : BUILTIN_PRESETS.filter((r) => r.tag === activeTag);
+    const q = searchQuery.trim().toLowerCase();
+    const filteredBuiltins = BUILTIN_PRESETS.filter((r) => {
+      if (activeTag === '★ 已收藏' && !appStore.isFavoriteRecipe(r.id)) return false;
+      if (activeTag !== '全部' && activeTag !== '★ 已收藏' && r.tag !== activeTag) return false;
+      if (q) {
+        return (
+          r.name.toLowerCase().includes(q) ||
+          r.desc.toLowerCase().includes(q) ||
+          r.tag.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    }).sort((a, b) => {
+      const aFav = appStore.isFavoriteRecipe(a.id) ? 0 : 1;
+      const bFav = appStore.isFavoriteRecipe(b.id) ? 0 : 1;
+      return aFav - bFav;
+    });
 
-    builtinGrid.innerHTML = filteredBuiltins.map(renderRecipeCard).join('');
+    if (filteredBuiltins.length === 0) {
+      builtinGrid.innerHTML = `
+        <div class="surface-card empty-block" style="grid-column:1 / -1;">
+          <p style="margin:0;">${activeTag === '★ 已收藏' ? '还没有星标收藏的配方，点击任意卡片右上角 ☆ 即可收藏置顶。' : '未找到匹配的场景配方，换个关键词试试。'}</p>
+        </div>
+      `;
+    } else {
+      builtinGrid.innerHTML = filteredBuiltins.map(renderRecipeCard).join('');
+    }
 
     if (appStore.savedRecipes.length === 0) {
       userGrid.innerHTML = `
@@ -173,6 +207,11 @@ export function renderScenesPage(root: HTMLElement): () => void {
     }
   };
 
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    sync();
+  });
+
   const handleRootClick = async (e: MouseEvent) => {
     const target = e.target as HTMLElement;
 
@@ -180,6 +219,12 @@ export function renderScenesPage(root: HTMLElement): () => void {
     if (tagBtn) {
       activeTag = tagBtn.dataset.recipeTag || '全部';
       sync();
+      return;
+    }
+
+    const favBtn = target.closest<HTMLButtonElement>('[data-fav-recipe]');
+    if (favBtn) {
+      appStore.toggleFavoriteRecipe(favBtn.dataset.favRecipe!);
       return;
     }
 
@@ -231,7 +276,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
             name: appStore.getTrackById(k)?.shortName ?? k,
             volumePct: Math.round(v * 100),
           })),
-          theme: appStore.theme,
+          theme: appStore.theme === 'light' ? 'light' : 'dark',
         });
         showToast(`🖼️ 已下载「${found.name}」高清明信片`, 'success');
       }
@@ -314,4 +359,3 @@ export function renderScenesPage(root: HTMLElement): () => void {
     root.removeEventListener('click', handleRootClick);
   };
 }
-

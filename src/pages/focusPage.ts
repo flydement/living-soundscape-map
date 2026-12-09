@@ -1,13 +1,17 @@
-import { BUILTIN_PRESETS } from '../data/soundscapes';
+import { BINAURAL_META, BUILTIN_PRESETS } from '../data/soundscapes';
 import { startFocusOrbLoop } from '../components/visualizer';
 import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
+import type { BinauralMode } from '../types';
 
 function formatClock(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
+
+const BINAURAL_MODES: BinauralMode[] = ['off', 'delta', 'theta', 'alpha', 'beta'];
+const FADE_OPTIONS = [7, 30, 60] as const;
 
 export function renderFocusPage(root: HTMLElement): () => void {
   let selectedMode: 'focus' | 'sleep' = appStore.timer.mode || 'focus';
@@ -19,7 +23,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
     <div class="page-head-row">
       <div>
         <h2 class="page-title">专注与助眠声场室</h2>
-        <p class="page-desc">屏蔽多余控件的极简呼吸空间。支持 4-4-6 节拍呼吸引导与全屏沉浸模式，定时结束前 7 秒平滑淡出。</p>
+        <p class="page-desc">极简呼吸空间：集成双耳脑波、4-4-6 呼吸引导、琥珀低蓝光护眼与 7–60 秒温柔渐隐。</p>
       </div>
       <div class="page-head-actions">
         <span id="focus-today-stat" class="focus-today-stat mono-num">今日已沉淀 0 分钟</span>
@@ -32,7 +36,10 @@ export function renderFocusPage(root: HTMLElement): () => void {
 
     <div class="surface-card focus-sanctuary">
       <div class="focus-utility-row">
-        <button id="focus-breath-btn" class="filter-pill" type="button">🫁 4-4-6 呼吸引导</button>
+        <button id="focus-breath-btn" class="filter-pill" type="button">🫁 4-4-6 呼吸</button>
+        <button id="focus-drift-btn" class="filter-pill" type="button">🌿 动态呼吸</button>
+        <button id="focus-sleep-theme-btn" class="filter-pill" type="button">🕯️ 琥珀护眼</button>
+        <button id="focus-chime-btn" class="filter-pill" type="button">🔔 结束提示</button>
         <button id="focus-wakelock-btn" class="filter-pill" type="button">☀️ 屏幕常亮</button>
         <button id="focus-fullscreen-btn" class="filter-pill" type="button">⛶ 沉浸全屏</button>
       </div>
@@ -59,11 +66,21 @@ export function renderFocusPage(root: HTMLElement): () => void {
 
       <form id="focus-custom-form" class="focus-custom-row">
         <label for="focus-custom-mins" class="sr-only">自定义分钟数</label>
-        <input id="focus-custom-mins" class="studio-input" style="max-width:130px; text-align:center;" type="number" min="1" max="180" value="30" />
+        <input id="focus-custom-mins" class="studio-input" style="max-width:120px; text-align:center;" type="number" min="1" max="180" value="30" />
         <span class="mono-num">分钟</span>
         <button class="btn btn-primary btn-sm" type="submit">开始自定义计时</button>
         <button id="focus-stop-btn" class="btn btn-outline btn-sm" type="button" disabled>停止计时</button>
       </form>
+
+      <div class="fade-select-row" role="group" aria-label="尾声渐隐时长">
+        <span class="mono-tag">尾声渐隐时长</span>
+        <div id="focus-fade-pills" class="pill-group" style="justify-content:center;"></div>
+      </div>
+
+      <div class="focus-quick-scenes">
+        <span class="mono-tag">🎧 双耳脑波辅助（佩戴耳机效果最佳）</span>
+        <div id="focus-binaural-chips" class="pill-group" style="justify-content:center;"></div>
+      </div>
 
       <div class="focus-quick-scenes">
         <span class="mono-tag">快速切换背景声景</span>
@@ -79,8 +96,13 @@ export function renderFocusPage(root: HTMLElement): () => void {
   const modeFocusBtn = root.querySelector<HTMLButtonElement>('#mode-focus-btn')!;
   const modeSleepBtn = root.querySelector<HTMLButtonElement>('#mode-sleep-btn')!;
   const sceneChipsEl = root.querySelector<HTMLDivElement>('#focus-scene-chips')!;
+  const binauralChipsEl = root.querySelector<HTMLDivElement>('#focus-binaural-chips')!;
+  const fadePillsEl = root.querySelector<HTMLDivElement>('#focus-fade-pills')!;
   const todayStatEl = root.querySelector<HTMLSpanElement>('#focus-today-stat')!;
   const breathBtn = root.querySelector<HTMLButtonElement>('#focus-breath-btn')!;
+  const driftBtn = root.querySelector<HTMLButtonElement>('#focus-drift-btn')!;
+  const sleepThemeBtn = root.querySelector<HTMLButtonElement>('#focus-sleep-theme-btn')!;
+  const chimeBtn = root.querySelector<HTMLButtonElement>('#focus-chime-btn')!;
   const breathPill = root.querySelector<HTMLDivElement>('#breath-guide-pill')!;
   const breathText = root.querySelector<HTMLSpanElement>('#breath-phase-text')!;
   const fullscreenBtn = root.querySelector<HTMLButtonElement>('#focus-fullscreen-btn')!;
@@ -88,7 +110,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
 
   const stopOrb = startFocusOrbLoop(orbCanvas);
 
-  // 屏幕常亮（Screen Wake Lock API，适合手机端专注计时与呼吸引导）
+  // 屏幕常亮（Screen Wake Lock API）
   type WakeLockSentinelLike = { release: () => Promise<void> };
   const navWithWakeLock = navigator as Navigator & {
     wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
@@ -150,7 +172,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
   };
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
-  // 4-4-6 呼吸引导（14 秒一周期：吸气 4s -> 屏息 4s -> 呼气 6s）
+  // 4-4-6 呼吸引导
   const updateBreathPrompt = () => {
     const elapsed = ((Date.now() - breathStartTs) / 1000) % 14;
     if (elapsed < 4) {
@@ -178,6 +200,18 @@ export function renderFocusPage(root: HTMLElement): () => void {
       window.clearInterval(breathTimer);
       breathTimer = 0;
     }
+  });
+
+  driftBtn.addEventListener('click', () => {
+    appStore.setOrganicDrift(!appStore.organicDrift);
+  });
+
+  sleepThemeBtn.addEventListener('click', () => {
+    appStore.applyTheme(appStore.theme === 'sleep' ? 'dark' : 'sleep');
+  });
+
+  chimeBtn.addEventListener('click', () => {
+    appStore.setFocusChime(!appStore.focusChime);
   });
 
   let fallbackImmersive = false;
@@ -233,7 +267,10 @@ export function renderFocusPage(root: HTMLElement): () => void {
     }
     appStore.setWarmth(0.62);
     appStore.setReverb(0.32);
-    showToast('已自动柔化高频（暖绒滤镜 62% · 微润混响）🌙');
+    if (appStore.timerFadeSeconds < 30) {
+      appStore.setTimerFadeSeconds(30);
+    }
+    showToast('已切至助眠模式（暖绒滤镜 62% · 30s 温柔渐隐）🌙');
   });
 
   const presetBtns = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mins]'));
@@ -252,6 +289,20 @@ export function renderFocusPage(root: HTMLElement): () => void {
 
   stopBtn.addEventListener('click', () => appStore.cancelTimer(true));
 
+  fadePillsEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-fade-sec]');
+    if (!btn) return;
+    const sec = Number(btn.dataset.fadeSec);
+    appStore.setTimerFadeSeconds(sec);
+    showToast(`尾声渐隐时长已设为 ${sec} 秒`);
+  });
+
+  binauralChipsEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-focus-binaural]');
+    if (!btn) return;
+    void appStore.setBinauralMode(btn.dataset.focusBinaural as BinauralMode);
+  });
+
   sceneChipsEl.addEventListener('click', (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-quick-preset]');
     if (!btn) return;
@@ -268,13 +319,18 @@ export function renderFocusPage(root: HTMLElement): () => void {
     stopBtn.disabled = !t.running;
     todayStatEl.textContent = `今日已沉淀 ${appStore.focusMinutesToday} 分钟`;
 
+    driftBtn.classList.toggle('is-active', appStore.organicDrift);
+    sleepThemeBtn.classList.toggle('is-active', appStore.theme === 'sleep');
+    chimeBtn.classList.toggle('is-active', appStore.focusChime);
+    chimeBtn.textContent = appStore.focusChime ? '🔔 结束提示' : '🔕 静音收尾';
+
     presetBtns.forEach((btn) => {
       const mins = Number(btn.dataset.mins);
       btn.classList.toggle('is-active', t.running && t.totalSeconds === mins * 60);
     });
 
     if (t.fading) {
-      stateEl.textContent = '结束前 7 秒 · 声景正在温柔淡出…';
+      stateEl.textContent = `尾声 ${t.fadeSeconds}s · 声景正在温柔淡出…`;
     } else if (t.running) {
       stateEl.textContent =
         t.mode === 'sleep' ? '助眠声场运行中 · 安心闭眼' : '深度专注中 · 保持呼吸节奏';
@@ -284,8 +340,31 @@ export function renderFocusPage(root: HTMLElement): () => void {
         count > 0 ? `${count} 轨播放中 · 选时长定时` : '选择下方时长开启声场定时';
     }
 
+    fadePillsEl.innerHTML = FADE_OPTIONS.map(
+      (sec) => `
+        <button
+          class="filter-pill ${appStore.timerFadeSeconds === sec ? 'is-active' : ''}"
+          data-fade-sec="${sec}"
+          type="button"
+        >${sec} 秒淡出</button>
+      `
+    ).join('');
+
+    binauralChipsEl.innerHTML = BINAURAL_MODES.map(
+      (mode) => `
+        <button
+          class="filter-pill ${appStore.binauralMode === mode ? 'is-active' : ''}"
+          data-focus-binaural="${mode}"
+          type="button"
+        >${BINAURAL_META[mode].label}${mode !== 'off' ? ` (${BINAURAL_META[mode].hz})` : ''}</button>
+      `
+    ).join('');
+
     const targetTag = selectedMode === 'sleep' ? '助眠小憩' : '深度专注';
     const orderedPresets = [...BUILTIN_PRESETS].sort((a, b) => {
+      const aFav = appStore.isFavoriteRecipe(a.id) ? 0 : 1;
+      const bFav = appStore.isFavoriteRecipe(b.id) ? 0 : 1;
+      if (aFav !== bFav) return aFav - bFav;
       const aMatch = a.tag === targetTag ? 0 : 1;
       const bMatch = b.tag === targetTag ? 0 : 1;
       return aMatch - bMatch;
@@ -298,7 +377,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
         class="filter-pill ${appStore.activePresetId === p.id ? 'is-active' : ''}"
         data-quick-preset="${p.id}"
         type="button"
-      >${p.tag === '助眠小憩' ? '🌙 ' : ''}${p.name}</button>
+      >${appStore.isFavoriteRecipe(p.id) ? '★ ' : p.tag === '助眠小憩' ? '🌙 ' : ''}${p.name}</button>
     `
       )
       .join('');
@@ -318,4 +397,3 @@ export function renderFocusPage(root: HTMLElement): () => void {
     document.removeEventListener('fullscreenchange', syncFullscreenBtn);
   };
 }
-

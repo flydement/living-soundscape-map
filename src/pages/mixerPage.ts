@@ -1,9 +1,10 @@
-import { BUILTIN_TRACKS, CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
+import { BINAURAL_META, BUILTIN_TRACKS, CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
 import { buildRouteUrl, navigateTo } from '../router';
 import { startOscilloscopeLoop } from '../components/visualizer';
 import { downloadPostcardPng } from '../components/postcard';
 import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
+import type { BinauralMode } from '../types';
 
 function esc(s: string): string {
   return String(s ?? '')
@@ -19,8 +20,11 @@ function formatPan(pan: number): string {
   return pan < 0 ? `L${pct}` : `R${pct}`;
 }
 
+const BINAURAL_MODES: BinauralMode[] = ['off', 'delta', 'theta', 'alpha', 'beta'];
+
 export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () => void {
   let activeOnly = false;
+  let searchQuery = '';
 
   const sharedMix = params.get('mix');
   if (sharedMix) {
@@ -33,7 +37,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     <div class="page-head-row">
       <div>
         <h2 class="page-title">多轨声学混音台</h2>
-        <p class="page-desc">实时调节 ${BUILTIN_TRACKS.length} 组程序化声景与自定义录音的音量、立体声像（L/R）、空间暖度与自然混响，打造专属背景音场。</p>
+        <p class="page-desc">实时调节 ${BUILTIN_TRACKS.length} 组程序化声景与自定义录音的音量、立体声像、动态呼吸、双耳脑波与空间混响。</p>
       </div>
       <div class="page-head-actions">
         <button id="mixer-random-btn" class="btn btn-outline btn-sm" type="button">🎲 随机灵感</button>
@@ -60,6 +64,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
           <span id="mixer-active-count" class="mono-num">0 轨运行</span>
         </div>
         <div class="monitor-tools">
+          <button id="mixer-drift-btn" class="filter-pill" type="button" title="让激活声轨的音量与声像随时间自然起伏">🌿 动态呼吸</button>
           <button id="mixer-active-only-btn" class="filter-pill" type="button">仅看运行中</button>
           <div class="segmented-switch" role="group" aria-label="示波模式">
             <button id="viz-wave-btn" class="seg-btn is-active" type="button">波形 Wave</button>
@@ -97,7 +102,23 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
           <input id="mixer-reverb" class="studio-slider" type="range" min="0" max="100" value="18" />
         </div>
 
+        <!-- 双耳脑波助眠/专注副引擎 -->
+        <div class="binaural-deck-bar">
+          <div class="binaural-head">
+            <span class="mono-tag">🎧 双耳脑波 BINAURAL</span>
+            <span id="mixer-binaural-desc" class="mono-num">仅播放环境声景</span>
+          </div>
+          <div id="mixer-binaural-pills" class="pill-group" role="group" aria-label="双耳脑波模式"></div>
+          <div id="mixer-binaural-vol-wrap" class="binaural-vol-row" hidden>
+            <label for="mixer-binaural-vol" class="fader-tag">脑波电平</label>
+            <input id="mixer-binaural-vol" class="studio-slider" type="range" min="5" max="100" value="22" />
+            <span id="mixer-binaural-vol-val" class="mono-num">22%</span>
+          </div>
+        </div>
+
         <div class="bus-actions">
+          <button id="mixer-balance-btn" class="btn btn-outline btn-sm" type="button">⚖️ 均衡电平</button>
+          <button id="mixer-center-pan-btn" class="btn btn-outline btn-sm" type="button">🎯 声像归中</button>
           <button id="mixer-mute-btn" class="btn btn-outline btn-sm" type="button">🔇 静音 / 恢复</button>
           <button id="mixer-clear-btn" class="btn btn-ghost btn-sm" type="button">清空全轨</button>
           <button id="mixer-focus-btn" class="btn btn-soft btn-sm" type="button">⏱️ 专注定时</button>
@@ -105,8 +126,11 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
       </div>
     </section>
 
-    <!-- 分类筛选条 -->
-    <div id="mixer-cat-bar" class="mixer-filter-bar pill-group" role="group" aria-label="按类别筛选声轨"></div>
+    <!-- 分类筛选与搜索栏 -->
+    <div class="mixer-toolbar-row">
+      <div id="mixer-cat-bar" class="mixer-filter-bar pill-group" role="group" aria-label="按类别筛选声轨"></div>
+      <input id="mixer-search" class="studio-input inline-search-input" type="search" placeholder="搜索声景名称、地点或天气…" aria-label="搜索声轨" />
+    </div>
 
     <!-- 多轨推子矩阵 -->
     <section class="mixer-channels-grid" id="mixer-channels-grid" aria-label="多轨声景推子列表"></section>
@@ -115,6 +139,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   const canvas = root.querySelector<HTMLCanvasElement>('#mixer-scope-canvas')!;
   const dbEl = root.querySelector<HTMLSpanElement>('#mixer-db-readout')!;
   const activeCountEl = root.querySelector<HTMLSpanElement>('#mixer-active-count')!;
+  const driftBtn = root.querySelector<HTMLButtonElement>('#mixer-drift-btn')!;
   const activeOnlyBtn = root.querySelector<HTMLButtonElement>('#mixer-active-only-btn')!;
   const waveBtn = root.querySelector<HTMLButtonElement>('#viz-wave-btn')!;
   const specBtn = root.querySelector<HTMLButtonElement>('#viz-spec-btn')!;
@@ -124,8 +149,14 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   const warmthVal = root.querySelector<HTMLSpanElement>('#mixer-warmth-val')!;
   const reverbSlider = root.querySelector<HTMLInputElement>('#mixer-reverb')!;
   const reverbVal = root.querySelector<HTMLSpanElement>('#mixer-reverb-val')!;
+  const binauralPillsEl = root.querySelector<HTMLDivElement>('#mixer-binaural-pills')!;
+  const binauralDescEl = root.querySelector<HTMLSpanElement>('#mixer-binaural-desc')!;
+  const binauralVolWrap = root.querySelector<HTMLDivElement>('#mixer-binaural-vol-wrap')!;
+  const binauralVolSlider = root.querySelector<HTMLInputElement>('#mixer-binaural-vol')!;
+  const binauralVolVal = root.querySelector<HTMLSpanElement>('#mixer-binaural-vol-val')!;
   const channelsGrid = root.querySelector<HTMLElement>('#mixer-channels-grid')!;
   const catBarEl = root.querySelector<HTMLDivElement>('#mixer-cat-bar')!;
+  const searchInput = root.querySelector<HTMLInputElement>('#mixer-search')!;
   const saveForm = root.querySelector<HTMLFormElement>('#mixer-save-form')!;
   let categoryFilter: 'all' | 'nature' | 'city' | 'indoor' | 'custom' = 'all';
 
@@ -135,6 +166,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
 
   waveBtn.addEventListener('click', () => appStore.setVizMode('wave'));
   specBtn.addEventListener('click', () => appStore.setVizMode('spectrum'));
+  driftBtn.addEventListener('click', () => appStore.setOrganicDrift(!appStore.organicDrift));
 
   masterSlider.addEventListener('input', () => {
     appStore.setMasterVolume(Number(masterSlider.value) / 100);
@@ -144,6 +176,22 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   });
   reverbSlider.addEventListener('input', () => {
     appStore.setReverb(Number(reverbSlider.value) / 100);
+  });
+  binauralVolSlider.addEventListener('input', () => {
+    appStore.setBinauralVolume(Number(binauralVolSlider.value) / 100);
+  });
+
+  binauralPillsEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-binaural]');
+    if (!btn) return;
+    void appStore.setBinauralMode(btn.dataset.binaural as BinauralMode);
+  });
+
+  root.querySelector('#mixer-balance-btn')!.addEventListener('click', () => {
+    void appStore.balanceActiveLevels();
+  });
+  root.querySelector('#mixer-center-pan-btn')!.addEventListener('click', () => {
+    appStore.resetAllPans();
   });
 
   root.querySelector('#mixer-random-btn')!.addEventListener('click', () => {
@@ -167,7 +215,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
         name: t.shortName,
         volumePct: Math.round(appStore.getTrackState(t.id).volume * 100),
       })),
-      theme: appStore.theme,
+      theme: appStore.theme === 'light' ? 'light' : 'dark',
     });
     showToast('🖼️ 已生成并下载当前混音明信片 PNG', 'success');
   });
@@ -220,6 +268,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     const active = appStore.getActiveTracks();
     activeCountEl.textContent = `${active.length} / ${tracks.length} 轨运行`;
     activeOnlyBtn.classList.toggle('is-active', activeOnly);
+    driftBtn.classList.toggle('is-active', appStore.organicDrift);
 
     waveBtn.classList.toggle('is-active', appStore.vizMode === 'wave');
     specBtn.classList.toggle('is-active', appStore.vizMode === 'spectrum');
@@ -236,6 +285,21 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     if (document.activeElement !== reverbSlider) reverbSlider.value = String(rPct);
     reverbVal.textContent = rPct < 6 ? '干声' : rPct < 45 ? `微润 ${rPct}%` : `大厅回响 ${rPct}%`;
 
+    binauralPillsEl.innerHTML = BINAURAL_MODES.map(
+      (mode) => `
+        <button
+          class="filter-pill ${appStore.binauralMode === mode ? 'is-active' : ''}"
+          data-binaural="${mode}"
+          type="button"
+        >${BINAURAL_META[mode].label}</button>
+      `
+    ).join('');
+    binauralDescEl.textContent = BINAURAL_META[appStore.binauralMode].desc;
+    binauralVolWrap.hidden = appStore.binauralMode === 'off';
+    const bPct = Math.round(appStore.binauralVolume * 100);
+    if (document.activeElement !== binauralVolSlider) binauralVolSlider.value = String(bPct);
+    binauralVolVal.textContent = `${bPct}%`;
+
     const cats: Array<'all' | 'nature' | 'city' | 'indoor' | 'custom'> = ['all', 'nature', 'city', 'indoor', 'custom'];
     catBarEl.innerHTML = cats
       .map((c) => {
@@ -251,14 +315,24 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
       })
       .join('');
 
+    const q = searchQuery.trim().toLowerCase();
     const byCat = categoryFilter === 'all' ? tracks : tracks.filter((t) => t.category === categoryFilter);
-    const visibleTracks = activeOnly ? byCat.filter((t) => appStore.getTrackState(t.id).active) : byCat;
+    const byQuery = q
+      ? byCat.filter(
+          (t) =>
+            t.name.toLowerCase().includes(q) ||
+            t.shortName.toLowerCase().includes(q) ||
+            t.location.toLowerCase().includes(q) ||
+            t.weather.toLowerCase().includes(q)
+        )
+      : byCat;
+    const visibleTracks = activeOnly ? byQuery.filter((t) => appStore.getTrackState(t.id).active) : byQuery;
 
     if (visibleTracks.length === 0) {
       renderedTrackKey = '__empty__';
       channelsGrid.innerHTML = `
         <div class="surface-card empty-block" style="grid-column:1 / -1;">
-          <p style="margin:0 0 12px;">当前筛选下没有声轨。可以点击下方按钮随机组合灵感，或重置筛选查看全部 ${tracks.length} 轨。</p>
+          <p style="margin:0 0 12px;">当前筛选下没有匹配声轨。可以随机组合灵感，或重置筛选查看全部 ${tracks.length} 轨。</p>
           <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
             <button id="empty-random-mix" class="btn btn-primary btn-sm" type="button">🎲 随机灵感混音</button>
             <button id="empty-show-all" class="btn btn-outline btn-sm" type="button">显示全部声轨</button>
@@ -360,6 +434,11 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     renderChannels();
   });
 
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput.value;
+    renderChannels();
+  });
+
   activeOnlyBtn.addEventListener('click', () => {
     activeOnly = !activeOnly;
     renderChannels();
@@ -374,6 +453,8 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     if (target.closest('#empty-show-all')) {
       activeOnly = false;
       categoryFilter = 'all';
+      searchQuery = '';
+      searchInput.value = '';
       renderChannels();
       return;
     }
@@ -410,4 +491,3 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     unsub();
   };
 }
-

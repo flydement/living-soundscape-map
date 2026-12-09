@@ -1,4 +1,12 @@
-import type { SceneRecipe, SoundscapeTrack, TrackCategory } from '../types';
+import type { BinauralMode, SceneRecipe, SoundscapeTrack, TrackCategory } from '../types';
+
+export const BINAURAL_META: Record<BinauralMode, { label: string; hz: string; desc: string }> = {
+  off: { label: '关闭', hz: 'OFF', desc: '仅播放环境声景' },
+  delta: { label: '深睡 δ 波', hz: '2.5 Hz', desc: '深度睡眠与身心修复（建议佩戴耳机）' },
+  theta: { label: '入眠 θ 波', hz: '6.0 Hz', desc: '浅眠冥想与情绪放松' },
+  alpha: { label: '心流 α 波', hz: '10 Hz', desc: '平静专注与创意阅读' },
+  beta: { label: '高效 β 波', hz: '16 Hz', desc: '清晰思考与深度工作' },
+};
 
 export const CATEGORY_META: Record<'all' | TrackCategory, { label: string; color: string }> = {
   all: { label: '全部声景', color: 'var(--accent)' },
@@ -45,6 +53,14 @@ export const TRACK_ICONS: Record<string, string> = {
     '<rect x="3.5" y="4.5" width="11" height="8.2" rx="2" stroke="currentColor" stroke-width="1.4"/><path d="M3.5 9h11M6.2 6.8h2M9.8 6.8h2M5.5 14.8l1.2-2.1M12.5 14.8l-1.2-2.1M3.8 14.8h10.4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>',
   'singing-bowl':
     '<path d="M3.6 8.2h10.8c0 3.6-2.2 6.2-5.4 6.2S3.6 11.8 3.6 8.2Z" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"/><path d="M6.4 15.6h5.2M11.5 5.6l3-2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  'ocean-night':
+    '<path d="M2.5 9.5c1.8-1.5 3.4-1.5 5.2 0s3.4 1.5 5.2 0c.9-.7 1.7-1 2.6-.8M2.5 13c1.8-1.4 3.4-1.4 5.2 0s3.4 1.4 5.2 0c.9-.7 1.7-1 2.6-.8" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/><path d="M12.2 4.2a2.6 2.6 0 1 1-3.2 2.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  'campfire-woods':
+    '<path d="M9 3.2c1.6 2 2.8 3.8 2.8 5.8a2.8 2.8 0 1 1-5.6 0c0-2 1.2-3.8 2.8-5.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4 15.2l10-2.6M4 12.6l10 2.6" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>',
+  'keyboard-cafe':
+    '<rect x="2.6" y="5.2" width="12.8" height="7.6" rx="1.8" stroke="currentColor" stroke-width="1.4"/><path d="M5 8h1.2M7.8 8H9M10.6 8h1.2M5.4 10.6h7.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>',
+  'snow-wind':
+    '<path d="M9 3v12M3.8 6l10.4 6M14.2 6L3.8 12" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>',
   custom:
     '<circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.45"/><circle cx="9" cy="9" r="1.8" fill="currentColor"/><path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>',
 };
@@ -320,6 +336,66 @@ export const BUILTIN_TRACKS: SoundscapeTrack[] = [
     defaultPan: 0.08,
     isCustom: false,
   },
+  {
+    id: 'ocean-night',
+    name: '深夜海岸远涛',
+    shortName: '深夜海浪',
+    category: 'nature',
+    location: '清溪入海口 · 南岸礁石滩',
+    timeOfDay: '01:05',
+    weather: '海风夜潮',
+    story: '漆黑海面一波接一波涌上沙滩又缓缓退回，低沉宽厚的潮汐声像大地的呼吸，把所有杂念带往远海。',
+    mapX: 734,
+    mapY: 506,
+    defaultVolume: 0.62,
+    defaultPan: 0,
+    isCustom: false,
+  },
+  {
+    id: 'campfire-woods',
+    name: '松林露营篝火',
+    shortName: '松林篝火',
+    category: 'nature',
+    location: '槐荫北坡 · 露营空地',
+    timeOfDay: '21:55',
+    weather: '晴朗夜风',
+    story: '干燥松枝在篝火里发出清脆爆裂，夜风吹过树梢，火光把周遭围成一圈温暖安全的小天地。',
+    mapX: 332,
+    mapY: 296,
+    defaultVolume: 0.58,
+    defaultPan: -0.12,
+    isCustom: false,
+  },
+  {
+    id: 'keyboard-cafe',
+    name: '午后咖啡馆轻敲键盘',
+    shortName: '咖啡馆码字',
+    category: 'city',
+    location: '南岸街角 · 慢烘咖啡馆',
+    timeOfDay: '15:10',
+    weather: '暖阳午后',
+    story: '远处意式机低低嘶鸣，靠窗木桌上响起轻快柔和的机械键盘敲击声，自带让人立刻进入工作状态的氛围感。',
+    mapX: 672,
+    mapY: 288,
+    defaultVolume: 0.54,
+    defaultPan: 0.16,
+    isCustom: false,
+  },
+  {
+    id: 'snow-wind',
+    name: '雪夜孤窗寒风',
+    shortName: '雪夜寒风',
+    category: 'nature',
+    location: '青砖旧院 · 北向阁楼窗',
+    timeOfDay: '00:15',
+    weather: '大雪寒风',
+    story: '窗外北风低沉地掠过屋檐与窗缝，越是寒风呼啸，越衬得被窝与暖炉旁的安稳与松弛。',
+    mapX: 882,
+    mapY: 138,
+    defaultVolume: 0.56,
+    defaultPan: -0.22,
+    isCustom: false,
+  },
 ];
 
 export const BUILTIN_PRESETS: SceneRecipe[] = [
@@ -511,6 +587,54 @@ export const BUILTIN_PRESETS: SceneRecipe[] = [
       'midnight-konbini': 0.48,
       'dusk-river': 0.22,
     },
+  },
+  {
+    id: 'island-deep-sleep',
+    name: '海岛深睡夜',
+    tag: '助眠小憩',
+    desc: '深夜海浪 · 柔雾粉噪 · 竹院虫鸣',
+    mix: {
+      'ocean-night': 0.66,
+      'deep-pink-sleep': 0.42,
+      'night-crickets': 0.26,
+    },
+    pans: { 'ocean-night': 0, 'deep-pink-sleep': 0, 'night-crickets': 0.28 },
+  },
+  {
+    id: 'snow-hearth-sleep',
+    name: '雪夜壁炉好眠',
+    tag: '助眠小憩',
+    desc: '雪夜寒风 · 冬夜炉火 · 橘猫呼噜',
+    mix: {
+      'snow-wind': 0.56,
+      'winter-hearth': 0.52,
+      'night-cat-purr': 0.4,
+    },
+    pans: { 'snow-wind': -0.32, 'winter-hearth': 0.26, 'night-cat-purr': 0.1 },
+  },
+  {
+    id: 'pine-campfire-camp',
+    name: '松林篝火露营',
+    tag: '自然放空',
+    desc: '松林篝火 · 竹院虫鸣 · 溪谷流水',
+    mix: {
+      'campfire-woods': 0.62,
+      'night-crickets': 0.44,
+      'mountain-stream': 0.36,
+    },
+    pans: { 'campfire-woods': 0, 'night-crickets': 0.3, 'mountain-stream': -0.28 },
+  },
+  {
+    id: 'cafe-flow-typing',
+    name: '咖啡馆高效码字',
+    tag: '深度专注',
+    desc: '咖啡馆码字 · 阳台雨声 · 黑胶底噪',
+    mix: {
+      'keyboard-cafe': 0.58,
+      'balcony-rain': 0.46,
+      'vinyl-study': 0.3,
+    },
+    pans: { 'keyboard-cafe': 0.18, 'balcony-rain': -0.34, 'vinyl-study': 0 },
   },
 ];
 

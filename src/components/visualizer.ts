@@ -1,7 +1,7 @@
 import { appStore } from '../store/state';
 
 /**
- * 60fps High-DPI 实时声场示波器与频谱渲染器
+ * 60fps High-DPI 实时声场示波器与频谱渲染器（支持三主题配色）
  */
 export function startOscilloscopeLoop(
   canvas: HTMLCanvasElement,
@@ -33,16 +33,16 @@ export function startOscilloscopeLoop(
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const isSleep = appStore.theme === 'sleep';
     const isDark = appStore.theme === 'dark';
-    const bgColor = isDark ? '#0B1218' : '#0F1A22';
-    const gridColor = 'rgba(45, 212, 191, 0.12)';
-    const waveColor = '#2DD4BF';
-    const accentColor = '#FB923C';
+    const bgColor = isSleep ? '#110C08' : isDark ? '#0B1218' : '#0F1A22';
+    const gridColor = isSleep ? 'rgba(229, 147, 58, 0.14)' : 'rgba(45, 212, 191, 0.12)';
+    const waveColor = isSleep ? '#F5B056' : '#2DD4BF';
+    const accentColor = isSleep ? '#F97316' : '#FB923C';
 
     ctx.fillStyle = bgColor;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle oscilloscope reticle lines
     ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -63,8 +63,7 @@ export function startOscilloscopeLoop(
     }
 
     if (activeCount === 0 || appStore.isMuted || !timeDomain || !frequency) {
-      // Gentle idle horizon line
-      ctx.strokeStyle = 'rgba(45, 212, 191, 0.35)';
+      ctx.strokeStyle = isSleep ? 'rgba(245, 176, 86, 0.35)' : 'rgba(45, 212, 191, 0.35)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
       ctx.moveTo(0, h / 2);
@@ -126,7 +125,7 @@ export function startOscilloscopeLoop(
 }
 
 /**
- * 专注页呼吸光环动画（实时响应 Web Audio RMS 声能）
+ * 专注页呼吸光环动画（实时响应 Web Audio RMS 声能与主题色）
  */
 export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
   let rafId = 0;
@@ -158,32 +157,40 @@ export function startFocusOrbLoop(canvas: HTMLCanvasElement): () => void {
     const active = appStore.getActiveTracks().length > 0 && !appStore.isMuted;
     phase += active ? 0.018 : 0.008;
 
+    const isSleep = appStore.theme === 'sleep';
     const scale = size / 260;
     const cx = size / 2;
     const cy = size / 2;
     const energy = active ? Math.min(1, rms * 5.2) : 0;
     const breath = Math.sin(phase) * 7 * scale;
 
-    // Outer ambient halos
     for (let rIdx = 2; rIdx >= 0; rIdx--) {
       const radius = (58 + rIdx * 24) * scale + breath * (rIdx * 0.45 + 0.5) + energy * 18 * scale;
       ctx.beginPath();
       ctx.arc(cx, cy, Math.max(8, radius), 0, Math.PI * 2);
-      ctx.fillStyle =
-        rIdx === 0
-          ? 'rgba(20, 184, 166, 0.24)'
+      ctx.fillStyle = isSleep
+        ? rIdx === 0
+          ? 'rgba(229, 147, 58, 0.24)'
           : rIdx === 1
-          ? 'rgba(20, 184, 166, 0.12)'
-          : 'rgba(20, 184, 166, 0.06)';
+          ? 'rgba(229, 147, 58, 0.12)'
+          : 'rgba(229, 147, 58, 0.06)'
+        : rIdx === 0
+        ? 'rgba(20, 184, 166, 0.24)'
+        : rIdx === 1
+        ? 'rgba(20, 184, 166, 0.12)'
+        : 'rgba(20, 184, 166, 0.06)';
       ctx.fill();
     }
 
-    // Progress arc when timer running
     if (appStore.timer.running && appStore.timer.totalSeconds > 0) {
       const progress = appStore.timer.remainingSeconds / appStore.timer.totalSeconds;
       ctx.beginPath();
       ctx.arc(cx, cy, 108 * scale, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
-      ctx.strokeStyle = appStore.timer.fading ? '#FB923C' : '#14B8A6';
+      ctx.strokeStyle = appStore.timer.fading
+        ? '#FB923C'
+        : isSleep
+        ? '#F5B056'
+        : '#14B8A6';
       ctx.lineWidth = 4.5 * scale;
       ctx.lineCap = 'round';
       ctx.stroke();
