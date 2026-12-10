@@ -21,6 +21,7 @@ function panLabel(pan: number): string {
 
 export function renderMapPage(root: HTMLElement): () => void {
   let categoryFilter: 'all' | TrackCategory = 'all';
+  let activeOnly = false;
   let searchQuery = '';
 
   root.innerHTML = `
@@ -41,8 +42,11 @@ export function renderMapPage(root: HTMLElement): () => void {
       <div class="surface-card map-card">
         <div class="map-card-bar">
           <span class="mono-tag">ARCHIVE MAP · ${BUILTIN_TRACKS.length} 内置地标</span>
-          <input id="map-search" class="inline-search-input map-search-input" type="search" placeholder="🔍 搜地标 / 天气 / 地点..." aria-label="搜索地图声景地标" />
-          <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
+          <div class="map-bar-tools">
+            <button id="map-active-only" class="filter-pill" type="button">仅看运行中</button>
+            <input id="map-search" class="inline-search-input map-search-input" type="search" placeholder="🔍 搜地标 / 天气 / 地点..." aria-label="搜索地图声景地标" />
+            <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
+          </div>
         </div>
 
         <div class="map-svg-stage">
@@ -144,6 +148,7 @@ export function renderMapPage(root: HTMLElement): () => void {
   const quickStripEl = root.querySelector<HTMLDivElement>('#map-quick-strip')!;
   const coordsEl = root.querySelector<HTMLSpanElement>('#map-coords-readout')!;
   const catPillsEl = root.querySelector<HTMLDivElement>('#map-cat-pills')!;
+  const activeOnlyBtn = root.querySelector<HTMLButtonElement>('#map-active-only')!;
   const mapSearchInput = root.querySelector<HTMLInputElement>('#map-search')!;
   const inspectorEl = root.querySelector<HTMLElement>('#map-inspector')!;
 
@@ -152,6 +157,13 @@ export function renderMapPage(root: HTMLElement): () => void {
   });
   root.querySelector<HTMLButtonElement>('#map-random-mix')!.addEventListener('click', () => {
     void appStore.applyRandomInspirationMix();
+  });
+  activeOnlyBtn.addEventListener('click', () => {
+    activeOnly = !activeOnly;
+    activeOnlyBtn.classList.toggle('is-active', activeOnly);
+    renderPins();
+    renderQuickStrip();
+    renderInspector();
   });
   mapSearchInput.addEventListener('input', () => {
     searchQuery = mapSearchInput.value.trim().toLowerCase();
@@ -164,6 +176,9 @@ export function renderMapPage(root: HTMLElement): () => void {
     let list = appStore.getAllTracks();
     if (categoryFilter !== 'all') {
       list = list.filter((t) => t.category === categoryFilter);
+    }
+    if (activeOnly) {
+      list = list.filter((t) => appStore.getTrackState(t.id).active);
     }
     if (searchQuery) {
       list = list.filter((t) =>
@@ -342,7 +357,7 @@ export function renderMapPage(root: HTMLElement): () => void {
         quote: currentTrack.story,
         badge: CATEGORY_META[currentTrack.category].label,
         tracks: tracksForCard,
-        theme: appStore.theme === 'light' ? 'light' : 'dark',
+        theme: appStore.theme,
       });
       showToast(`已生成「${currentTrack.name}」高清声景明信片 PNG 🖼️`, 'success');
     });

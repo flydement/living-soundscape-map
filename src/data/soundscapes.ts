@@ -1,4 +1,4 @@
-import type { BinauralMode, SceneRecipe, SoundscapeTrack, TrackCategory } from '../types';
+import type { AcousticPresetId, BinauralMode, BreathPatternId, SceneRecipe, SoundscapeTrack, TrackCategory } from '../types';
 
 export const BINAURAL_META: Record<BinauralMode, { label: string; hz: string; desc: string }> = {
   off: { label: '关闭', hz: 'OFF', desc: '仅播放环境声景' },
@@ -637,6 +637,89 @@ export const BUILTIN_PRESETS: SceneRecipe[] = [
     pans: { 'keyboard-cafe': 0.18, 'balcony-rain': -0.34, 'vinyl-study': 0 },
   },
 ];
+
+export const ACOUSTIC_PRESETS: Record<
+  AcousticPresetId,
+  { label: string; icon: string; desc: string; warmth: number; reverb: number; bassBoost: number }
+> = {
+  studio: { label: '监听直出', icon: '🎧', desc: '通透原声、极低染色', warmth: 0, reverb: 0.12, bassBoost: 0 },
+  cozy: { label: '暖绒木屋', icon: '🪵', desc: '柔和中高频与温润低频', warmth: 0.45, reverb: 0.28, bassBoost: 3.5 },
+  sleep: { label: '枕边深眠', icon: '🌙', desc: '滤去高频刺耳感，厚实低频包裹', warmth: 0.72, reverb: 0.35, bassBoost: 4.5 },
+  hall: { label: '空灵禅堂', icon: '🏛️', desc: '宽阔空间大厅混响与柔和泛音', warmth: 0.18, reverb: 0.68, bassBoost: 1.5 },
+};
+
+export const BREATH_PATTERNS: Record<
+  BreathPatternId,
+  { label: string; short: string; phases: Array<{ name: string; seconds: number }> }
+> = {
+  '4-4-6': {
+    label: '4-4-6 放松减压',
+    short: '4-4-6 放松',
+    phases: [
+      { name: '缓缓吸气 Inhale', seconds: 4 },
+      { name: '轻柔屏息 Hold', seconds: 4 },
+      { name: '彻底呼气 Exhale', seconds: 6 },
+    ],
+  },
+  '4-7-8': {
+    label: '4-7-8 经典助眠',
+    short: '4-7-8 助眠',
+    phases: [
+      { name: '鼻腔吸气 Inhale', seconds: 4 },
+      { name: '安神屏息 Hold', seconds: 7 },
+      { name: '慢速呼气 Exhale', seconds: 8 },
+    ],
+  },
+  box: {
+    label: '4-4-4-4 箱式专注',
+    short: '4-4-4-4 箱式',
+    phases: [
+      { name: '平稳吸气 Inhale', seconds: 4 },
+      { name: '保持屏息 Hold', seconds: 4 },
+      { name: '匀速呼气 Exhale', seconds: 4 },
+      { name: '静息停顿 Rest', seconds: 4 },
+    ],
+  },
+};
+
+export function getTimeOfDayRecommendation(hour = new Date().getHours()): {
+  greeting: string;
+  hint: string;
+  preset: SceneRecipe;
+  suggestSleepTheme: boolean;
+} {
+  const find = (id: string) => BUILTIN_PRESETS.find((p) => p.id === id) || BUILTIN_PRESETS[0];
+  if (hour >= 5 && hour < 10) {
+    return {
+      greeting: '早安 · 晨光唤醒',
+      hint: '清晨微风与热豆浆蒸汽，温柔开启新的一天',
+      preset: find('sunday-morning'),
+      suggestSleepTheme: false,
+    };
+  }
+  if (hour >= 10 && hour < 17) {
+    return {
+      greeting: '午间 · 高效心流',
+      hint: '咖啡馆轻敲键盘与窗外细雨，快速进入深度专注',
+      preset: find('cafe-flow-typing'),
+      suggestSleepTheme: false,
+    };
+  }
+  if (hour >= 17 && hour < 21) {
+    return {
+      greeting: '傍晚 · 放空归途',
+      hint: '古寺铜铃与林间微风，卸下一整天的喧嚣与疲惫',
+      preset: find('temple-zen'),
+      suggestSleepTheme: false,
+    };
+  }
+  return {
+    greeting: '深夜 · 枕边好眠',
+    hint: '海浪远涛或雷雨深睡舱，搭配琥珀护眼助你安然入梦',
+    preset: hour >= 23 || hour < 5 ? find('island-deep-sleep') : find('deep-sleep-thunder'),
+    suggestSleepTheme: true,
+  };
+}
 
 export function mapPointToGeoString(x: number, y: number): string {
   const latBase = 31.236 + ((560 - y) / 560) * 0.018;

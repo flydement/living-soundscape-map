@@ -1,4 +1,4 @@
-import { BUILTIN_PRESETS } from '../data/soundscapes';
+import { BUILTIN_PRESETS, getTimeOfDayRecommendation } from '../data/soundscapes';
 import { buildRouteUrl, navigateTo } from '../router';
 import { downloadPostcardPng } from '../components/postcard';
 import { showToast } from '../components/toast';
@@ -18,6 +18,7 @@ function esc(s: string): string {
 export function renderScenesPage(root: HTMLElement): () => void {
   let activeTag: string = '全部';
   let searchQuery = '';
+  const tod = getTimeOfDayRecommendation();
 
   root.innerHTML = `
     <div class="page-head-row">
@@ -31,6 +32,23 @@ export function renderScenesPage(root: HTMLElement): () => void {
         <input id="scenes-import-file" type="file" accept="application/json" hidden />
       </div>
     </div>
+
+    <!-- 时段智能推荐条 -->
+    <section class="surface-card tod-banner" aria-label="当前时段智能声景推荐">
+      <div class="tod-banner-copy">
+        <span class="mono-tag">✨ ${esc(tod.greeting)}</span>
+        <strong class="tod-banner-title">此时推荐：${esc(tod.preset.name)}</strong>
+        <p class="tod-banner-desc">${esc(tod.hint)}</p>
+      </div>
+      <div class="tod-banner-actions">
+        <button id="tod-apply-btn" class="btn btn-primary btn-sm" type="button">▶ 一键启声</button>
+        ${
+          tod.suggestSleepTheme
+            ? '<button id="tod-sleep-theme-btn" class="btn btn-soft btn-sm" type="button">🕯️ 琥珀护眼</button>'
+            : ''
+        }
+      </div>
+    </section>
 
     <!-- 内置精选配方 -->
     <section class="section-block">
@@ -276,7 +294,7 @@ export function renderScenesPage(root: HTMLElement): () => void {
             name: appStore.getTrackById(k)?.shortName ?? k,
             volumePct: Math.round(v * 100),
           })),
-          theme: appStore.theme === 'light' ? 'light' : 'dark',
+          theme: appStore.theme,
         });
         showToast(`🖼️ 已下载「${found.name}」高清明信片`, 'success');
       }
@@ -323,6 +341,14 @@ export function renderScenesPage(root: HTMLElement): () => void {
       saveForm.reset();
       saveForm.hidden = true;
     }
+  });
+
+  root.querySelector('#tod-apply-btn')?.addEventListener('click', async () => {
+    await appStore.applyRecipe(tod.preset);
+    showToast(`已为你唤醒此时段推荐「${tod.preset.name}」✨`, 'success');
+  });
+  root.querySelector('#tod-sleep-theme-btn')?.addEventListener('click', () => {
+    appStore.applyTheme(appStore.theme === 'sleep' ? 'dark' : 'sleep');
   });
 
   root.querySelector('#scenes-go-collect')!.addEventListener('click', () => navigateTo('collect'));

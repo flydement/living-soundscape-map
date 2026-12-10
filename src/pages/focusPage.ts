@@ -1,8 +1,8 @@
-import { BINAURAL_META, BUILTIN_PRESETS } from '../data/soundscapes';
+import { BINAURAL_META, BREATH_PATTERNS, BUILTIN_PRESETS } from '../data/soundscapes';
 import { startFocusOrbLoop } from '../components/visualizer';
 import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
-import type { BinauralMode } from '../types';
+import type { BinauralMode, BreathPatternId } from '../types';
 
 function formatClock(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -11,11 +11,13 @@ function formatClock(sec: number): string {
 }
 
 const BINAURAL_MODES: BinauralMode[] = ['off', 'delta', 'theta', 'alpha', 'beta'];
+const BREATH_IDS: BreathPatternId[] = ['4-4-6', '4-7-8', 'box'];
 const FADE_OPTIONS = [7, 30, 60] as const;
 
 export function renderFocusPage(root: HTMLElement): () => void {
   let selectedMode: 'focus' | 'sleep' = appStore.timer.mode || 'focus';
   let breathEnabled = false;
+  let breathPattern: BreathPatternId = '4-4-6';
   let breathTimer = 0;
   let breathStartTs = 0;
 
@@ -52,9 +54,12 @@ export function renderFocusPage(root: HTMLElement): () => void {
         </div>
       </div>
 
-      <div id="breath-guide-pill" class="breath-guide-pill" hidden>
-        <span id="breath-phase-dot" class="status-led is-live"></span>
-        <span id="breath-phase-text">吸气 Inhale · 4s</span>
+      <div id="breath-guide-wrap" class="breath-guide-wrap" hidden>
+        <div id="breath-guide-pill" class="breath-guide-pill">
+          <span id="breath-phase-dot" class="status-led is-live"></span>
+          <span id="breath-phase-text">缓缓吸气 Inhale · 4s</span>
+        </div>
+        <div id="breath-pattern-pills" class="pill-group" style="justify-content:center;" role="group" aria-label="呼吸节奏选择"></div>
       </div>
 
       <div class="focus-presets-row" role="group" aria-label="快捷计时">
@@ -68,8 +73,9 @@ export function renderFocusPage(root: HTMLElement): () => void {
         <label for="focus-custom-mins" class="sr-only">自定义分钟数</label>
         <input id="focus-custom-mins" class="studio-input" style="max-width:120px; text-align:center;" type="number" min="1" max="180" value="30" />
         <span class="mono-num">分钟</span>
-        <button class="btn btn-primary btn-sm" type="submit">开始自定义计时</button>
-        <button id="focus-stop-btn" class="btn btn-outline btn-sm" type="button" disabled>停止计时</button>
+        <button class="btn btn-primary btn-sm" type="submit">开始自定义</button>
+        <button id="focus-pause-btn" class="btn btn-soft btn-sm" type="button" disabled>⏸ 暂停</button>
+        <button id="focus-stop-btn" class="btn btn-outline btn-sm" type="button" disabled>停止</button>
       </form>
 
       <div class="fade-select-row" role="group" aria-label="尾声渐隐时长">
@@ -86,12 +92,21 @@ export function renderFocusPage(root: HTMLElement): () => void {
         <span class="mono-tag">快速切换背景声景</span>
         <div id="focus-scene-chips" class="pill-group" style="justify-content:center;"></div>
       </div>
+
+      <div class="focus-quick-scenes focus-week-panel">
+        <div class="focus-week-head">
+          <span class="mono-tag">📊 近 7 日沉淀趋势</span>
+          <span id="focus-week-total" class="mono-num">7日累计 0 分钟</span>
+        </div>
+        <div id="focus-week-chart" class="focus-week-chart" aria-label="近7日专注分钟柱状图"></div>
+      </div>
     </div>
   `;
 
   const orbCanvas = root.querySelector<HTMLCanvasElement>('#focus-orb-canvas')!;
   const digitsEl = root.querySelector<HTMLDivElement>('#focus-clock-digits')!;
   const stateEl = root.querySelector<HTMLDivElement>('#focus-clock-state')!;
+  const pauseBtn = root.querySelector<HTMLButtonElement>('#focus-pause-btn')!;
   const stopBtn = root.querySelector<HTMLButtonElement>('#focus-stop-btn')!;
   const modeFocusBtn = root.querySelector<HTMLButtonElement>('#mode-focus-btn')!;
   const modeSleepBtn = root.querySelector<HTMLButtonElement>('#mode-sleep-btn')!;
@@ -99,11 +114,14 @@ export function renderFocusPage(root: HTMLElement): () => void {
   const binauralChipsEl = root.querySelector<HTMLDivElement>('#focus-binaural-chips')!;
   const fadePillsEl = root.querySelector<HTMLDivElement>('#focus-fade-pills')!;
   const todayStatEl = root.querySelector<HTMLSpanElement>('#focus-today-stat')!;
+  const weekTotalEl = root.querySelector<HTMLSpanElement>('#focus-week-total')!;
+  const weekChartEl = root.querySelector<HTMLDivElement>('#focus-week-chart')!;
   const breathBtn = root.querySelector<HTMLButtonElement>('#focus-breath-btn')!;
   const driftBtn = root.querySelector<HTMLButtonElement>('#focus-drift-btn')!;
   const sleepThemeBtn = root.querySelector<HTMLButtonElement>('#focus-sleep-theme-btn')!;
   const chimeBtn = root.querySelector<HTMLButtonElement>('#focus-chime-btn')!;
-  const breathPill = root.querySelector<HTMLDivElement>('#breath-guide-pill')!;
+  const breathWrap = root.querySelector<HTMLDivElement>('#breath-guide-wrap')!;
+  const breathPatternPills = root.querySelector<HTMLDivElement>('#breath-pattern-pills')!;
   const breathText = root.querySelector<HTMLSpanElement>('#breath-phase-text')!;
   const fullscreenBtn = root.querySelector<HTMLButtonElement>('#focus-fullscreen-btn')!;
   const wakeLockBtn = root.querySelector<HTMLButtonElement>('#focus-wakelock-btn')!;
@@ -172,30 +190,53 @@ export function renderFocusPage(root: HTMLElement): () => void {
   };
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
-  // 4-4-6 呼吸引导
+  // 多节奏呼吸引导（4-4-6 放松 / 4-7-8 助眠 / 4-4-4-4 箱式专注）
+  const renderBreathPatterns = () => {
+    breathPatternPills.innerHTML = BREATH_IDS.map(
+      (id) => `
+        <button
+          class="filter-pill ${breathPattern === id ? 'is-active' : ''}"
+          data-breath-pattern="${id}"
+          type="button"
+        >${BREATH_PATTERNS[id].short}</button>
+      `
+    ).join('');
+  };
+
   const updateBreathPrompt = () => {
-    const elapsed = ((Date.now() - breathStartTs) / 1000) % 14;
-    if (elapsed < 4) {
-      const rem = Math.ceil(4 - elapsed);
-      breathText.textContent = `缓缓吸气 Inhale · ${rem}s`;
-    } else if (elapsed < 8) {
-      const rem = Math.ceil(8 - elapsed);
-      breathText.textContent = `轻柔屏息 Hold · ${rem}s`;
-    } else {
-      const rem = Math.ceil(14 - elapsed);
-      breathText.textContent = `彻底呼气 Exhale · ${rem}s`;
+    const cfg = BREATH_PATTERNS[breathPattern];
+    const cycleSec = cfg.phases.reduce((sum, p) => sum + p.seconds, 0);
+    let elapsed = ((Date.now() - breathStartTs) / 1000) % cycleSec;
+    for (const phase of cfg.phases) {
+      if (elapsed < phase.seconds) {
+        const rem = Math.max(1, Math.ceil(phase.seconds - elapsed));
+        breathText.textContent = `${phase.name} · ${rem}s`;
+        return;
+      }
+      elapsed -= phase.seconds;
     }
   };
+
+  breathPatternPills.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-breath-pattern]');
+    if (!btn) return;
+    breathPattern = btn.dataset.breathPattern as BreathPatternId;
+    breathStartTs = Date.now();
+    renderBreathPatterns();
+    updateBreathPrompt();
+    showToast(`已切换呼吸节奏：${BREATH_PATTERNS[breathPattern].label} 🫁`);
+  });
 
   breathBtn.addEventListener('click', () => {
     breathEnabled = !breathEnabled;
     breathBtn.classList.toggle('is-active', breathEnabled);
-    breathPill.hidden = !breathEnabled;
+    breathWrap.hidden = !breathEnabled;
     if (breathEnabled) {
       breathStartTs = Date.now();
+      renderBreathPatterns();
       updateBreathPrompt();
       breathTimer = window.setInterval(updateBreathPrompt, 200);
-      showToast('已开启 4-4-6 放松呼吸节拍 🫁');
+      showToast(`已开启 ${BREATH_PATTERNS[breathPattern].label} 呼吸节拍 🫁`);
     } else if (breathTimer) {
       window.clearInterval(breathTimer);
       breathTimer = 0;
@@ -287,6 +328,7 @@ export function renderFocusPage(root: HTMLElement): () => void {
     appStore.startTimer(mins, selectedMode);
   });
 
+  pauseBtn.addEventListener('click', () => appStore.toggleTimerPause());
   stopBtn.addEventListener('click', () => appStore.cancelTimer(true));
 
   fadePillsEl.addEventListener('click', (e) => {
@@ -316,8 +358,28 @@ export function renderFocusPage(root: HTMLElement): () => void {
   const sync = () => {
     const t = appStore.timer;
     digitsEl.textContent = t.running ? formatClock(t.remainingSeconds) : '00:00';
+    pauseBtn.disabled = !t.running || t.fading;
+    pauseBtn.textContent = t.paused ? '▶ 继续' : '⏸ 暂停';
     stopBtn.disabled = !t.running;
-    todayStatEl.textContent = `今日已沉淀 ${appStore.focusMinutesToday} 分钟`;
+    const sessSuffix = appStore.focusSessionsToday > 0 ? ` · 完成 ${appStore.focusSessionsToday} 轮` : '';
+    todayStatEl.textContent = `今日已沉淀 ${appStore.focusMinutesToday} 分钟${sessSuffix}`;
+
+    const week = appStore.getLast7DaysFocusStats();
+    const weekSum = week.reduce((s, d) => s + d.minutes, 0);
+    const maxMin = Math.max(25, ...week.map((d) => d.minutes));
+    weekTotalEl.textContent = `7日累计 ${weekSum} 分钟`;
+    weekChartEl.innerHTML = week
+      .map((d) => {
+        const hPct = d.minutes > 0 ? Math.max(12, Math.round((d.minutes / maxMin) * 100)) : 6;
+        return `
+          <div class="week-bar-col ${d.isToday ? 'is-today' : ''}" title="${d.date}：${d.minutes} 分钟">
+            <span class="week-bar-val mono-num">${d.minutes > 0 ? d.minutes : ''}</span>
+            <div class="week-bar-track"><div class="week-bar-fill" style="height:${hPct}%"></div></div>
+            <span class="week-bar-day">${d.label}</span>
+          </div>
+        `;
+      })
+      .join('');
 
     driftBtn.classList.toggle('is-active', appStore.organicDrift);
     sleepThemeBtn.classList.toggle('is-active', appStore.theme === 'sleep');
@@ -331,6 +393,8 @@ export function renderFocusPage(root: HTMLElement): () => void {
 
     if (t.fading) {
       stateEl.textContent = `尾声 ${t.fadeSeconds}s · 声景正在温柔淡出…`;
+    } else if (t.paused) {
+      stateEl.textContent = '计时已暂停 · 声景继续陪伴';
     } else if (t.running) {
       stateEl.textContent =
         t.mode === 'sleep' ? '助眠声场运行中 · 安心闭眼' : '深度专注中 · 保持呼吸节奏';

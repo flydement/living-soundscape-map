@@ -91,16 +91,38 @@ async function bootstrap(): Promise<void> {
   appStore.subscribe(updateTopBadges);
   updateTopBadges();
 
-  document.getElementById('btn-theme-toggle')?.addEventListener('click', () => {
+  const cycleTheme = () => {
     const idx = THEME_CYCLE.indexOf(appStore.theme);
     const nextTheme = THEME_CYCLE[(idx + 1) % THEME_CYCLE.length];
     appStore.applyTheme(nextTheme);
+  };
+
+  document.getElementById('btn-theme-toggle')?.addEventListener('click', cycleTheme);
+
+  const shortcutModal = document.getElementById('shortcut-modal');
+  const setShortcutModalOpen = (open: boolean) => {
+    if (!shortcutModal) return;
+    shortcutModal.hidden = !open;
+  };
+  document.getElementById('btn-shortcuts-help')?.addEventListener('click', () => {
+    setShortcutModalOpen(Boolean(shortcutModal?.hidden));
+  });
+  document.getElementById('shortcut-modal-close')?.addEventListener('click', () => {
+    setShortcutModalOpen(false);
+  });
+  shortcutModal?.addEventListener('click', (e) => {
+    if (e.target === shortcutModal) setShortcutModalOpen(false);
   });
 
   window.addEventListener('hashchange', renderCurrentRoute);
 
-  // 全局快捷键：Space 静音/启声，1-5 快速切换页面
+  // 全局快捷键：Space 静音/启声，1-5 切页，T 切主题，D 动态呼吸，R 随机灵感，? 快捷键弹窗
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && shortcutModal && !shortcutModal.hidden) {
+      setShortcutModalOpen(false);
+      return;
+    }
+
     const tag = (document.activeElement?.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -108,6 +130,28 @@ async function bootstrap(): Promise<void> {
       e.preventDefault();
       void appStore.toggleMuteOrStartDefault();
       return;
+    }
+
+    if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+      e.preventDefault();
+      setShortcutModalOpen(Boolean(shortcutModal?.hidden));
+      return;
+    }
+
+    if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+      const lower = e.key.toLowerCase();
+      if (lower === 't') {
+        cycleTheme();
+        return;
+      }
+      if (lower === 'd') {
+        appStore.setOrganicDrift(!appStore.organicDrift);
+        return;
+      }
+      if (lower === 'r') {
+        void appStore.applyRandomInspirationMix();
+        return;
+      }
     }
 
     const numRoutes: Record<string, RouteName> = {

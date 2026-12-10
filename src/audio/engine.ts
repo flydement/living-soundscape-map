@@ -36,6 +36,7 @@ const BINAURAL_FREQS: Record<Exclude<BinauralMode, 'off'>, { carrier: number; be
 export class SoundscapeAudioEngine {
   private ctx: AudioContext | null = null;
   private masterBus: GainNode | null = null;
+  private bassFilter: BiquadFilterNode | null = null;
   private warmthFilter: BiquadFilterNode | null = null;
   private dryGain: GainNode | null = null;
   private reverbConvolver: ConvolverNode | null = null;
@@ -44,6 +45,10 @@ export class SoundscapeAudioEngine {
   private muteGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private recordDest: MediaStreamAudioDestinationNode | null = null;
+  private mediaRecorder: MediaRecorder | null = null;
+  private recordedChunks: Blob[] = [];
+  private recordingActive = false;
 
   private noiseBuffers: NoiseBank | null = null;
   private tracks = new Map<string, TrackChannel>();
@@ -51,6 +56,7 @@ export class SoundscapeAudioEngine {
   private customSources = new Map<string, Blob | string>();
 
   private masterVolume = 0.8;
+  private bassBoostDb = 0; // -6 .. +6 dB 低频厚度
   private warmthAmount = 0; // 0 (明亮通透 18kHz) .. 1 (温暖助眠 1.6kHz)
   private reverbAmount = 0.18; // 0 (干声贴耳) .. 1 (空间大厅混响)
   private isMuted = false;
@@ -75,6 +81,11 @@ export class SoundscapeAudioEngine {
 
       this.masterBus = this.ctx.createGain();
       this.masterBus.gain.value = 1.0;
+
+      this.bassFilter = this.ctx.createBiquadFilter();
+      this.bassFilter.type = 'lowshelf';
+      this.bassFilter.frequency.value = 140;
+      this.bassFilter.gain.value = this.bassBoostDb;
 
       this.warmthFilter = this.ctx.createBiquadFilter();
       this.warmthFilter.type = 'lowpass';
@@ -108,7 +119,8 @@ export class SoundscapeAudioEngine {
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.82;
 
-      this.masterBus.connect(this.warmthFilter);
+      this.masterBus.connect(this.bassFilter);
+      this.bassFilter.connect(this.warmthFilter);
       this.warmthFilter.connect(this.dryGain);
       this.dryGain.connect(this.masterGain);
 
@@ -511,6 +523,13 @@ export class SoundscapeAudioEngine {
     }
   }
 
+  setBassBoost(db: number): void {
+    this.bassBoostDb = Math.max(-6, Math.min(6, Number(db) || 0));
+    if (this.ctx && this.bassFilter) {
+      this.bassFilter.gain.setTargetAtTime(this.bassBoostDb, this.ctx.currentTime, 0.1);
+    }
+  }
+
   setWarmth(amount: number): void {
     this.warmthAmount = Math.max(0, Math.min(1, Number(amount) || 0));
     if (this.ctx && this.warmthFilter) {
@@ -529,6 +548,64 @@ export class SoundscapeAudioEngine {
       this.dryGain.gain.setTargetAtTime(1.0 - this.reverbAmount * 0.25, now, 0.1);
       this.wetGain.gain.setTargetAtTime(this.reverbAmount * 0.55, now, 0.1);
     }
+  }
+
+  isRecordingMix(): boolean {
+    return this.recordingActive;
+  }
+
+  async startMixRecording(): Promise<boolean> {
+    if (this.recordingActive) return true;
+    if (typeof MediaRecorder === 'undefined') {
+      throw new Error('当前浏览器不支持实时录制混音导出');
+    }
+    const ctx = await this.ensureContext();
+    if (!this.analyser) return false;
+    if (!this.recordDest) {
+      this.recordDest = ctx.createMediaStreamDestination();
+      this.analyser.connect(this.recordDest);
+    }
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : MediaRecorder.isTypeSupported('audio/webm')
+      ? 'audio/webm'
+      : '';
+    this.recordedChunks = [];
+    this.mediaRecorder = mime
+      ? new MediaRecorder(this.recordDest.stream, { mimeType: mime })
+      : new MediaRecorder(this.recordDest.stream);
+    this.mediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) this.recordedChunks.push(ev.data);
+    };
+    this.mediaRecorder.start(250);
+    this.recordingActive = true;
+    return true;
+  }
+
+  stopMixRecording(): Promise<Blob | null> {
+    return new Promise((resolve) => {
+      if (!this.mediaRecorder || !this.recordingActive) {
+        this.recordingActive = false;
+        resolve(null);
+        return;
+      }
+      const rec = this.mediaRecorder;
+      const mime = rec.mimeType || 'audio/webm';
+      rec.onstop = () => {
+        this.recordingActive = false;
+        this.mediaRecorder = null;
+        const blob = this.recordedChunks.length > 0 ? new Blob(this.recordedChunks, { type: mime }) : null;
+        this.recordedChunks = [];
+        resolve(blob);
+      };
+      try {
+        rec.stop();
+      } catch {
+        this.recordingActive = false;
+        this.mediaRecorder = null;
+        resolve(null);
+      }
+    });
   }
 
   setMuted(muted: boolean): void {

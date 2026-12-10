@@ -1,10 +1,10 @@
-import { BINAURAL_META, BUILTIN_TRACKS, CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
+import { ACOUSTIC_PRESETS, BINAURAL_META, BUILTIN_TRACKS, CATEGORY_META, TRACK_ICONS } from '../data/soundscapes';
 import { buildRouteUrl, navigateTo } from '../router';
 import { startOscilloscopeLoop } from '../components/visualizer';
 import { downloadPostcardPng } from '../components/postcard';
 import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
-import type { BinauralMode } from '../types';
+import type { AcousticPresetId, BinauralMode } from '../types';
 
 function esc(s: string): string {
   return String(s ?? '')
@@ -21,10 +21,13 @@ function formatPan(pan: number): string {
 }
 
 const BINAURAL_MODES: BinauralMode[] = ['off', 'delta', 'theta', 'alpha', 'beta'];
+const ACOUSTIC_IDS: AcousticPresetId[] = ['studio', 'cozy', 'sleep', 'hall'];
 
 export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () => void {
   let activeOnly = false;
   let searchQuery = '';
+  let recTimerId = 0;
+  let recStartTs = 0;
 
   const sharedMix = params.get('mix');
   if (sharedMix) {
@@ -37,13 +40,14 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     <div class="page-head-row">
       <div>
         <h2 class="page-title">多轨声学混音台</h2>
-        <p class="page-desc">实时调节 ${BUILTIN_TRACKS.length} 组程序化声景与自定义录音的音量、立体声像、动态呼吸、双耳脑波与空间混响。</p>
+        <p class="page-desc">实时调节 ${BUILTIN_TRACKS.length} 组程序化声景与自定义录音的音量、立体声像、空间均衡、双耳脑波，并支持一键录制离线混音下载。</p>
       </div>
       <div class="page-head-actions">
+        <button id="mixer-record-btn" class="btn btn-outline btn-sm" type="button" title="实时录制当前混音输出并下载音频">⏺️ 录制导出</button>
         <button id="mixer-random-btn" class="btn btn-outline btn-sm" type="button">🎲 随机灵感</button>
         <button id="mixer-postcard-btn" class="btn btn-outline btn-sm" type="button">🖼️ 存明信片</button>
-        <button id="mixer-share-btn" class="btn btn-soft btn-sm" type="button">🔗 复制混音链接</button>
-        <button id="mixer-save-open" class="btn btn-primary btn-sm" type="button">＋ 保存为配方</button>
+        <button id="mixer-share-btn" class="btn btn-soft btn-sm" type="button">🔗 复制链接</button>
+        <button id="mixer-save-open" class="btn btn-primary btn-sm" type="button">＋ 保存配方</button>
       </div>
     </div>
 
@@ -77,7 +81,12 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
         <canvas id="mixer-scope-canvas" class="scope-canvas"></canvas>
       </div>
 
-      <div class="master-bus-grid">
+      <div class="acoustic-preset-bar">
+        <span class="mono-tag">🎛️ 空间声学 EQ</span>
+        <div id="mixer-acoustic-pills" class="pill-group" role="group" aria-label="空间声学场景预设"></div>
+      </div>
+
+      <div class="master-bus-grid master-bus-grid-4">
         <div class="bus-control">
           <div class="bus-label-row">
             <label for="mixer-master-vol">主输出电平 Master</label>
@@ -88,7 +97,15 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
 
         <div class="bus-control">
           <div class="bus-label-row">
-            <label for="mixer-warmth">空间暖度滤镜 Warmth EQ</label>
+            <label for="mixer-bass">低频厚度 Bass</label>
+            <span id="mixer-bass-val" class="mono-num">0 dB</span>
+          </div>
+          <input id="mixer-bass" class="studio-slider" type="range" min="-60" max="60" step="5" value="0" />
+        </div>
+
+        <div class="bus-control">
+          <div class="bus-label-row">
+            <label for="mixer-warmth">空间暖度 Warmth</label>
             <span id="mixer-warmth-val" class="mono-num">通透</span>
           </div>
           <input id="mixer-warmth" class="studio-slider" type="range" min="0" max="100" value="0" />
@@ -96,7 +113,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
 
         <div class="bus-control">
           <div class="bus-label-row">
-            <label for="mixer-reverb">空间混响 Space Reverb</label>
+            <label for="mixer-reverb">空间混响 Reverb</label>
             <span id="mixer-reverb-val" class="mono-num">微润 18%</span>
           </div>
           <input id="mixer-reverb" class="studio-slider" type="range" min="0" max="100" value="18" />
@@ -143,8 +160,12 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   const activeOnlyBtn = root.querySelector<HTMLButtonElement>('#mixer-active-only-btn')!;
   const waveBtn = root.querySelector<HTMLButtonElement>('#viz-wave-btn')!;
   const specBtn = root.querySelector<HTMLButtonElement>('#viz-spec-btn')!;
+  const recordBtn = root.querySelector<HTMLButtonElement>('#mixer-record-btn')!;
+  const acousticPillsEl = root.querySelector<HTMLDivElement>('#mixer-acoustic-pills')!;
   const masterSlider = root.querySelector<HTMLInputElement>('#mixer-master-vol')!;
   const masterVal = root.querySelector<HTMLSpanElement>('#mixer-master-val')!;
+  const bassSlider = root.querySelector<HTMLInputElement>('#mixer-bass')!;
+  const bassVal = root.querySelector<HTMLSpanElement>('#mixer-bass-val')!;
   const warmthSlider = root.querySelector<HTMLInputElement>('#mixer-warmth')!;
   const warmthVal = root.querySelector<HTMLSpanElement>('#mixer-warmth-val')!;
   const reverbSlider = root.querySelector<HTMLInputElement>('#mixer-reverb')!;
@@ -164,12 +185,68 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     dbEl.textContent = dbText;
   });
 
+  const updateRecordBtnLabel = () => {
+    if (!appStore.engine.isRecordingMix()) {
+      recordBtn.className = 'btn btn-outline btn-sm';
+      recordBtn.textContent = '⏺️ 录制导出';
+      return;
+    }
+    const sec = Math.max(0, Math.floor((Date.now() - recStartTs) / 1000));
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    recordBtn.className = 'btn btn-accent-live btn-sm';
+    recordBtn.textContent = `⏹ 停止下载 ${mm}:${ss}`;
+  };
+
+  recordBtn.addEventListener('click', async () => {
+    if (appStore.engine.isRecordingMix()) {
+      if (recTimerId) window.clearInterval(recTimerId);
+      recTimerId = 0;
+      const blob = await appStore.engine.stopMixRecording();
+      updateRecordBtnLabel();
+      if (blob && blob.size > 0) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `角落留声机混音-${new Date().toISOString().slice(0, 10)}.webm`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('🎧 离线声景混音已录制并开始下载', 'success');
+      } else {
+        showToast('未捕获到有效音频数据', 'error');
+      }
+      return;
+    }
+    if (appStore.getActiveTracks().length === 0) {
+      showToast('请先开启至少 1 条声轨再开始录制导出', 'error');
+      return;
+    }
+    try {
+      await appStore.engine.startMixRecording();
+      recStartTs = Date.now();
+      updateRecordBtnLabel();
+      recTimerId = window.setInterval(updateRecordBtnLabel, 500);
+      showToast('⏺️ 正在实时录制当前多轨混音，再次点击即可停止下载', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '录制启动失败', 'error');
+    }
+  });
+
+  acousticPillsEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-acoustic]');
+    if (!btn) return;
+    appStore.applyAcousticPreset(btn.dataset.acoustic as AcousticPresetId);
+  });
+
   waveBtn.addEventListener('click', () => appStore.setVizMode('wave'));
   specBtn.addEventListener('click', () => appStore.setVizMode('spectrum'));
   driftBtn.addEventListener('click', () => appStore.setOrganicDrift(!appStore.organicDrift));
 
   masterSlider.addEventListener('input', () => {
     appStore.setMasterVolume(Number(masterSlider.value) / 100);
+  });
+  bassSlider.addEventListener('input', () => {
+    appStore.setBassBoost(Number(bassSlider.value) / 10);
   });
   warmthSlider.addEventListener('input', () => {
     appStore.setWarmth(Number(warmthSlider.value) / 100);
@@ -215,7 +292,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
         name: t.shortName,
         volumePct: Math.round(appStore.getTrackState(t.id).volume * 100),
       })),
-      theme: appStore.theme === 'light' ? 'light' : 'dark',
+      theme: appStore.theme,
     });
     showToast('🖼️ 已生成并下载当前混音明信片 PNG', 'success');
   });
@@ -273,9 +350,25 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
     waveBtn.classList.toggle('is-active', appStore.vizMode === 'wave');
     specBtn.classList.toggle('is-active', appStore.vizMode === 'spectrum');
 
+    acousticPillsEl.innerHTML = ACOUSTIC_IDS.map((id) => {
+      const meta = ACOUSTIC_PRESETS[id];
+      return `
+        <button
+          class="filter-pill ${appStore.activeAcousticPreset === id ? 'is-active' : ''}"
+          data-acoustic="${id}"
+          type="button"
+          title="${meta.desc}"
+        >${meta.icon} ${meta.label}</button>
+      `;
+    }).join('');
+
     const mPct = Math.round(appStore.masterVolume * 100);
     if (document.activeElement !== masterSlider) masterSlider.value = String(mPct);
     masterVal.textContent = `${mPct}%`;
+
+    const bDb = appStore.bassBoost;
+    if (document.activeElement !== bassSlider) bassSlider.value = String(Math.round(bDb * 10));
+    bassVal.textContent = bDb === 0 ? '0 dB' : `${bDb > 0 ? '+' : ''}${bDb.toFixed(1)} dB`;
 
     const wPct = Math.round(appStore.warmth * 100);
     if (document.activeElement !== warmthSlider) warmthSlider.value = String(wPct);
@@ -489,5 +582,9 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   return () => {
     stopVisualizer();
     unsub();
+    if (recTimerId) window.clearInterval(recTimerId);
+    if (appStore.engine.isRecordingMix()) {
+      void appStore.engine.stopMixRecording();
+    }
   };
 }

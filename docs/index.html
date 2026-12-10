@@ -8,10 +8,10 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="角落留声机" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <title>角落留声机 · 私人生活声景地图 | Living Soundscape Map v3.0</title>
+  <title>角落留声机 · 私人生活声景地图 | Living Soundscape Map v4.0</title>
   <meta
     name="description"
-    content="角落留声机（私人生活声景地图 v3.0）：基于 TypeScript + Vite + 纯 Web Audio API 的 22 轨环境声景地图、动态呼吸混音台、双耳脑波助眠空间与角落录音档案库。"
+    content="角落留声机（私人生活声景地图 v4.0）：基于 TypeScript + Vite + 纯 Web Audio API 的 22 轨环境声景地图、实时离线混音录制导出、空间均衡器、双耳脑波助眠与 7 日专注统计。"
   />
   <link
     rel="icon"
@@ -24,8 +24,8 @@
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
     rel="stylesheet"
   />
-  <script type="module" crossorigin src="./assets/index-CY8hqSOj.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Dah0lM1u.css">
+  <script type="module" crossorigin src="./assets/index-B-ZyMhtL.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-C1gN8cUp.css">
 </head>
 <body>
   <!-- 顶部主导航 -->
@@ -65,6 +65,7 @@
       </nav>
 
       <div class="header-right">
+        <button id="btn-shortcuts-help" class="icon-circle-btn" type="button" title="快捷键与操作指南 (?)" aria-label="快捷键与操作指南">⌨️</button>
         <button id="btn-theme-toggle" class="icon-circle-btn" type="button" title="切换明暗主题" aria-label="切换明暗主题">🌙</button>
       </div>
     </div>
@@ -75,6 +76,25 @@
 
   <!-- 全局底部常驻播放坞（跨路由无缝控音） -->
   <aside id="global-audio-dock" class="global-dock" aria-label="全局声景播控栏"></aside>
+
+  <!-- 全局快捷键与贴士浮层 -->
+  <div id="shortcut-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="shortcut-modal-title">
+    <div class="surface-card modal-dialog">
+      <div class="modal-head">
+        <h3 id="shortcut-modal-title" style="margin:0; font-size:1.08rem;">⌨️ 快捷键与声场操作指南</h3>
+        <button id="shortcut-modal-close" class="icon-circle-btn" type="button" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="shortcut-list">
+        <div class="shortcut-item"><span>主输出静音 / 一键恢复上次声景</span><kbd>Space</kbd></div>
+        <div class="shortcut-item"><span>快速切换 地图 / 混音 / 配方 / 专注 / 收录</span><kbd>1</kbd> – <kbd>5</kbd></div>
+        <div class="shortcut-item"><span>循环切换 晨雾亮色 / 夜幕暗色 / 琥珀护眼</span><kbd>T</kbd></div>
+        <div class="shortcut-item"><span>开关动态呼吸声场（Organic Drift）</span><kbd>D</kbd></div>
+        <div class="shortcut-item"><span>一键生成随机灵感混音</span><kbd>R</kbd></div>
+        <div class="shortcut-item"><span>打开 / 关闭本快捷键指南</span><kbd>?</kbd></div>
+      </div>
+      <p class="modal-tip">💡 提示：在「混音台」可直接将当前多轨混音实时录制为离线音频文件下载，搭配双耳脑波建议佩戴耳机使用。</p>
+    </div>
+  </div>
 
   <!-- 全局消息提示 -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>

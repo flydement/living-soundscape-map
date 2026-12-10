@@ -1,8 +1,9 @@
 import { SoundscapeAudioEngine } from '../audio/engine';
-import { BINAURAL_META, BUILTIN_PRESETS, BUILTIN_TRACKS } from '../data/soundscapes';
+import { ACOUSTIC_PRESETS, BINAURAL_META, BUILTIN_PRESETS, BUILTIN_TRACKS } from '../data/soundscapes';
 import { showToast } from '../components/toast';
 import { deleteAudioBlob, getAudioBlob, putAudioBlob } from './audioDb';
 import type {
+  AcousticPresetId,
   BinauralMode,
   SceneRecipe,
   SoundscapeTrack,
@@ -24,6 +25,7 @@ interface LastMixSnapshot {
 interface PersistedData {
   theme: ThemeMode;
   masterVolume: number;
+  bassBoost?: number;
   warmth: number;
   reverb: number;
   organicDrift?: boolean;
@@ -33,6 +35,8 @@ interface PersistedData {
   favoriteRecipeIds?: string[];
   focusDate: string;
   focusMinutesToday: number;
+  focusSessionsToday?: number;
+  focusHistory?: Record<string, number>;
   savedRecipes: SceneRecipe[];
   customTracks: SoundscapeTrack[];
   lastMix?: LastMixSnapshot | null;
@@ -49,8 +53,10 @@ class AppStore {
 
   theme: ThemeMode = 'light';
   masterVolume = 0.8;
+  bassBoost = 0; // -6 .. +6 dB
   warmth = 0; // 0..1
   reverb = 0.18; // 0..1
+  activeAcousticPreset: AcousticPresetId | null = null;
   organicDrift = false;
   binauralMode: BinauralMode = 'off';
   binauralVolume = 0.22;
@@ -59,6 +65,8 @@ class AppStore {
   favoriteRecipeIds: string[] = [];
   focusDate = todayKey();
   focusMinutesToday = 0;
+  focusSessionsToday = 0;
+  focusHistory: Record<string, number> = {};
   isMuted = false;
   vizMode: VisualizerMode = 'wave';
 
@@ -76,6 +84,7 @@ class AppStore {
     remainingSeconds: 0,
     fadeSeconds: 7,
     running: false,
+    paused: false,
     fading: false,
   };
 
@@ -126,6 +135,7 @@ class AppStore {
   async initAsync(): Promise<void> {
     this.applyTheme(this.theme, false);
     this.engine.setMasterVolume(this.masterVolume);
+    this.engine.setBassBoost(this.bassBoost);
     this.engine.setWarmth(this.warmth);
     this.engine.setReverb(this.reverb);
     this.engine.setOrganicDrift(this.organicDrift);
@@ -321,8 +331,17 @@ class AppStore {
     this.emit();
   }
 
+  setBassBoost(db: number): void {
+    this.bassBoost = Math.max(-6, Math.min(6, Math.round(db * 2) / 2));
+    this.activeAcousticPreset = null;
+    this.engine.setBassBoost(this.bassBoost);
+    this._persist();
+    this.emit();
+  }
+
   setWarmth(amount: number): void {
     this.warmth = Math.max(0, Math.min(1, amount));
+    this.activeAcousticPreset = null;
     this.engine.setWarmth(this.warmth);
     this._persist();
     this.emit();
@@ -330,8 +349,24 @@ class AppStore {
 
   setReverb(amount: number): void {
     this.reverb = Math.max(0, Math.min(1, amount));
+    this.activeAcousticPreset = null;
     this.engine.setReverb(this.reverb);
     this._persist();
+    this.emit();
+  }
+
+  applyAcousticPreset(id: AcousticPresetId): void {
+    const preset = ACOUSTIC_PRESETS[id];
+    if (!preset) return;
+    this.warmth = preset.warmth;
+    this.reverb = preset.reverb;
+    this.bassBoost = preset.bassBoost;
+    this.activeAcousticPreset = id;
+    this.engine.setWarmth(this.warmth);
+    this.engine.setReverb(this.reverb);
+    this.engine.setBassBoost(this.bassBoost);
+    this._persist();
+    showToast(`${preset.icon} 已应用声学场景「${preset.label}」`, 'success');
     this.emit();
   }
 
@@ -548,7 +583,7 @@ class AppStore {
     return true;
   }
 
-  /* 专注与助眠定时（支持 7s / 30s / 60s 自定义平滑淡出） */
+  /* 专注与助眠定时（支持暂停/继续与 7s / 30s / 60s 自定义平滑淡出） */
   startTimer(minutes: number, mode: 'focus' | 'sleep' = 'focus'): void {
     this.cancelTimer(false);
     const total = Math.max(60, Math.round(minutes * 60));
@@ -559,6 +594,7 @@ class AppStore {
       remainingSeconds: total,
       fadeSeconds: fadeSec,
       running: true,
+      paused: false,
       fading: false,
     };
 
@@ -572,7 +608,7 @@ class AppStore {
 
     this.timerElapsedSec = 0;
     this.timerInterval = window.setInterval(() => {
-      if (!this.timer.running) return;
+      if (!this.timer.running || this.timer.paused) return;
       this.timer.remainingSeconds = Math.max(0, this.timer.remainingSeconds - 1);
       this.timerElapsedSec += 1;
       if (this.timerElapsedSec % 60 === 0) {
@@ -580,8 +616,11 @@ class AppStore {
         if (this.focusDate !== key) {
           this.focusDate = key;
           this.focusMinutesToday = 0;
+          this.focusSessionsToday = 0;
         }
         this.focusMinutesToday += 1;
+        this.focusHistory[key] = (this.focusHistory[key] || 0) + 1;
+        this._pruneFocusHistory();
         this._persist();
       }
 
@@ -594,12 +633,21 @@ class AppStore {
           this.activePresetId = null;
           this.binauralMode = 'off';
           this.timer.running = false;
+          this.timer.paused = false;
           this.timer.fading = false;
           this.timer.remainingSeconds = 0;
           if (this.timerInterval) {
             window.clearInterval(this.timerInterval);
             this.timerInterval = null;
           }
+          const key = todayKey();
+          if (this.focusDate !== key) {
+            this.focusDate = key;
+            this.focusMinutesToday = 0;
+            this.focusSessionsToday = 0;
+          }
+          this.focusSessionsToday += 1;
+          this._persist();
           if (mode === 'focus' && this.focusChime) {
             void this.engine.playCompletionChime();
           }
@@ -624,6 +672,41 @@ class AppStore {
     this.emit();
   }
 
+  toggleTimerPause(): void {
+    if (!this.timer.running || this.timer.fading) return;
+    this.timer.paused = !this.timer.paused;
+    showToast(this.timer.paused ? '⏸️ 计时已暂停（声景保持陪伴）' : '▶ 计时已恢复');
+    this.emit();
+  }
+
+  getLast7DaysFocusStats(): Array<{ date: string; label: string; minutes: number; isToday: boolean }> {
+    const result: Array<{ date: string; label: string; minutes: number; isToday: boolean }> = [];
+    const now = new Date();
+    const today = todayKey();
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const mins = key === today ? Math.max(this.focusMinutesToday, this.focusHistory[key] || 0) : this.focusHistory[key] || 0;
+      result.push({
+        date: key,
+        label: i === 0 ? '今天' : `周${weekdays[d.getDay()]}`,
+        minutes: mins,
+        isToday: key === today,
+      });
+    }
+    return result;
+  }
+
+  private _pruneFocusHistory(): void {
+    const keys = Object.keys(this.focusHistory).sort();
+    while (keys.length > 30) {
+      const oldest = keys.shift();
+      if (oldest) delete this.focusHistory[oldest];
+    }
+  }
+
   cancelTimer(notify = true): void {
     if (this.timerInterval) {
       window.clearInterval(this.timerInterval);
@@ -635,6 +718,7 @@ class AppStore {
     this.timer = {
       ...this.timer,
       running: false,
+      paused: false,
       fading: false,
       remainingSeconds: 0,
       totalSeconds: 0,
@@ -647,11 +731,12 @@ class AppStore {
     return JSON.stringify(
       {
         app: 'living-soundscape-map',
-        version: 3,
+        version: 4,
         exportedAt: new Date().toISOString(),
         data: {
           theme: this.theme,
           masterVolume: this.masterVolume,
+          bassBoost: this.bassBoost,
           warmth: this.warmth,
           reverb: this.reverb,
           organicDrift: this.organicDrift,
@@ -659,6 +744,7 @@ class AppStore {
           timerFadeSeconds: this.timerFadeSeconds,
           focusChime: this.focusChime,
           favoriteRecipeIds: this.favoriteRecipeIds,
+          focusHistory: this.focusHistory,
           savedRecipes: this.savedRecipes,
         },
       },
@@ -677,11 +763,17 @@ class AppStore {
     if (Array.isArray(src.favoriteRecipeIds)) {
       this.favoriteRecipeIds = src.favoriteRecipeIds;
     }
+    if (src.focusHistory && typeof src.focusHistory === 'object') {
+      this.focusHistory = { ...this.focusHistory, ...src.focusHistory };
+    }
     if (src.theme === 'light' || src.theme === 'dark' || src.theme === 'sleep') {
       this.applyTheme(src.theme, false);
     }
     if (typeof src.masterVolume === 'number') {
       this.setMasterVolume(src.masterVolume);
+    }
+    if (typeof src.bassBoost === 'number') {
+      this.setBassBoost(src.bassBoost);
     }
     if (typeof src.warmth === 'number') {
       this.setWarmth(src.warmth);
@@ -722,6 +814,7 @@ class AppStore {
         this.theme =
           parsed.theme === 'dark' || parsed.theme === 'sleep' ? parsed.theme : 'light';
         this.masterVolume = typeof parsed.masterVolume === 'number' ? parsed.masterVolume : 0.8;
+        this.bassBoost = typeof parsed.bassBoost === 'number' ? parsed.bassBoost : 0;
         this.warmth = typeof parsed.warmth === 'number' ? parsed.warmth : 0;
         this.reverb = typeof parsed.reverb === 'number' ? parsed.reverb : 0.18;
         this.organicDrift = Boolean(parsed.organicDrift);
@@ -734,10 +827,14 @@ class AppStore {
         this.favoriteRecipeIds = Array.isArray(parsed.favoriteRecipeIds)
           ? parsed.favoriteRecipeIds
           : [];
+        this.focusHistory =
+          parsed.focusHistory && typeof parsed.focusHistory === 'object' ? parsed.focusHistory : {};
         const key = todayKey();
         if (parsed.focusDate === key && typeof parsed.focusMinutesToday === 'number') {
           this.focusDate = key;
           this.focusMinutesToday = parsed.focusMinutesToday;
+          this.focusSessionsToday =
+            typeof parsed.focusSessionsToday === 'number' ? parsed.focusSessionsToday : 0;
         }
         this.savedRecipes = Array.isArray(parsed.savedRecipes) ? parsed.savedRecipes : [];
         this.customTracks = Array.isArray(parsed.customTracks) ? parsed.customTracks : [];
@@ -824,6 +921,7 @@ class AppStore {
     const payload: PersistedData = {
       theme: this.theme,
       masterVolume: this.masterVolume,
+      bassBoost: this.bassBoost,
       warmth: this.warmth,
       reverb: this.reverb,
       organicDrift: this.organicDrift,
@@ -833,6 +931,8 @@ class AppStore {
       favoriteRecipeIds: this.favoriteRecipeIds,
       focusDate: this.focusDate,
       focusMinutesToday: this.focusMinutesToday,
+      focusSessionsToday: this.focusSessionsToday,
+      focusHistory: this.focusHistory,
       savedRecipes: this.savedRecipes,
       customTracks: this.customTracks,
       lastMix: this.lastMix,

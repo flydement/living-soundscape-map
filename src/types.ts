@@ -8,6 +8,10 @@ export type VisualizerMode = 'wave' | 'spectrum';
 
 export type BinauralMode = 'off' | 'delta' | 'theta' | 'alpha' | 'beta';
 
+export type AcousticPresetId = 'studio' | 'cozy' | 'sleep' | 'hall';
+
+export type BreathPatternId = '4-4-6' | '4-7-8' | 'box';
+
 export interface SoundscapeTrack {
   id: string;
   name: string;
@@ -48,6 +52,7 @@ export interface TimerState {
   remainingSeconds: number;
   fadeSeconds: number;
   running: boolean;
+  paused: boolean;
   fading: boolean;
 }
 

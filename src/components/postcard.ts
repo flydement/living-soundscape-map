@@ -50,8 +50,25 @@ export function generateSoundscapePostcard(payload: PostcardPayload): string {
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
+  const isSleep = payload.theme === 'sleep';
   const isDark = payload.theme === 'dark';
-  const pal = isDark
+  const pal = isSleep
+    ? {
+        bg1: '#0C0907',
+        bg2: '#1A120A',
+        card: '#16110D',
+        cardSub: '#221A14',
+        ink: '#F2E5D3',
+        muted: '#A68D73',
+        accent: '#E5933A',
+        accentSoft: 'rgba(229, 147, 58, 0.16)',
+        live: '#F59E0B',
+        border: 'rgba(242, 229, 211, 0.12)',
+        waveBg: '#120C07',
+        waveBar: '#F5B056',
+        badgeText: '#1C1005',
+      }
+    : isDark
     ? {
         bg1: '#0B1117',
         bg2: '#102029',
@@ -63,6 +80,9 @@ export function generateSoundscapePostcard(payload: PostcardPayload): string {
         accentSoft: 'rgba(45, 212, 191, 0.15)',
         live: '#FB923C',
         border: 'rgba(255, 255, 255, 0.1)',
+        waveBg: '#0D1720',
+        waveBar: '#2DD4BF',
+        badgeText: '#062825',
       }
     : {
         bg1: '#E6F5F3',
@@ -75,6 +95,9 @@ export function generateSoundscapePostcard(payload: PostcardPayload): string {
         accentSoft: '#E6F7F5',
         live: '#EA580C',
         border: '#E2E8F0',
+        waveBg: '#0D1720',
+        waveBar: '#2DD4BF',
+        badgeText: '#FFFFFF',
       };
 
   // 背景
@@ -86,7 +109,7 @@ export function generateSoundscapePostcard(payload: PostcardPayload): string {
 
   // 主卡片
   ctx.save();
-  ctx.shadowColor = isDark ? 'rgba(0,0,0,0.5)' : 'rgba(15,23,42,0.10)';
+  ctx.shadowColor = isDark || isSleep ? 'rgba(0,0,0,0.5)' : 'rgba(15,23,42,0.10)';
   ctx.shadowBlur = 36;
   ctx.shadowOffsetY = 12;
   roundRect(ctx, 44, 44, W - 88, H - 88, 30);
@@ -98,7 +121,7 @@ export function generateSoundscapePostcard(payload: PostcardPayload): string {
   roundRect(ctx, 84, 84, 240, 40, 20);
   ctx.fillStyle = pal.accent;
   ctx.fill();
-  ctx.fillStyle = isDark ? '#062825' : '#FFFFFF';
+  ctx.fillStyle = pal.badgeText;
   ctx.font = '700 18px "PingFang SC", "Noto Sans SC", sans-serif';
   ctx.fillText('🎧 角落留声机 · 声景明信片', 102, 110);
 
@@ -110,7 +133,7 @@ export function generateSoundscapePostcard(payload: PostcardPayload): string {
 
   // 程序化声波黑胶艺术视窗
   roundRect(ctx, 84, 152, W - 168, 310, 22);
-  ctx.fillStyle = '#0D1720';
+  ctx.fillStyle = pal.waveBg;
   ctx.fill();
 
   // 绘制艺术声波条
@@ -124,7 +147,7 @@ export function generateSoundscapePostcard(payload: PostcardPayload): string {
     const bh = Math.max(14, wave * 180);
     const bx = 114 + i * barStep;
     const by = 152 + (310 - bh) / 2;
-    ctx.fillStyle = i % 7 === 0 ? pal.live : '#2DD4BF';
+    ctx.fillStyle = i % 7 === 0 ? pal.live : pal.waveBar;
     roundRect(ctx, bx, by, Math.max(4, barStep - 6), bh, 4);
     ctx.fill();
   }
