@@ -4,7 +4,7 @@ export type TrackCategory = 'nature' | 'city' | 'indoor' | 'custom';
 
 export type ThemeMode = 'light' | 'dark' | 'sleep';
 
-export type VisualizerMode = 'wave' | 'spectrum';
+export type VisualizerMode = 'wave' | 'spectrum' | 'radial';
 
 export type BinauralMode = 'off' | 'delta' | 'theta' | 'alpha' | 'beta';
 

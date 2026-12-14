@@ -2204,6 +2204,77 @@ textarea:focus-visible,
   }
 }
 
+/* ==========================================================================
+   v5.0 升级样式：底栏交互式单轨胶囊、手机快捷助眠定时条、收录模板与循环预览
+   ========================================================================== */
+.dock-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.dock-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-track-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-light);
+  background: var(--bg-page);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  transition: var(--ease);
+}
+
+.dock-track-chip span {
+  opacity: 0.65;
+  font-weight: 800;
+}
+
+.dock-track-chip:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.dock-sheet-timers {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-light);
+}
+
+.dock-sheet-timers .mono-tag {
+  margin-right: 2px;
+}
+
+.collect-quick-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.preview-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

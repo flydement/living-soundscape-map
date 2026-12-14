@@ -73,6 +73,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
           <div class="segmented-switch" role="group" aria-label="示波模式">
             <button id="viz-wave-btn" class="seg-btn is-active" type="button">波形 Wave</button>
             <button id="viz-spec-btn" class="seg-btn" type="button">频谱 Spec</button>
+            <button id="viz-radial-btn" class="seg-btn" type="button">星环 Radial</button>
           </div>
         </div>
       </div>
@@ -160,6 +161,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
   const activeOnlyBtn = root.querySelector<HTMLButtonElement>('#mixer-active-only-btn')!;
   const waveBtn = root.querySelector<HTMLButtonElement>('#viz-wave-btn')!;
   const specBtn = root.querySelector<HTMLButtonElement>('#viz-spec-btn')!;
+  const radialBtn = root.querySelector<HTMLButtonElement>('#viz-radial-btn')!;
   const recordBtn = root.querySelector<HTMLButtonElement>('#mixer-record-btn')!;
   const acousticPillsEl = root.querySelector<HTMLDivElement>('#mixer-acoustic-pills')!;
   const masterSlider = root.querySelector<HTMLInputElement>('#mixer-master-vol')!;
@@ -240,6 +242,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
 
   waveBtn.addEventListener('click', () => appStore.setVizMode('wave'));
   specBtn.addEventListener('click', () => appStore.setVizMode('spectrum'));
+  radialBtn.addEventListener('click', () => appStore.setVizMode('radial'));
   driftBtn.addEventListener('click', () => appStore.setOrganicDrift(!appStore.organicDrift));
 
   masterSlider.addEventListener('input', () => {
@@ -349,6 +352,7 @@ export function renderMixerPage(root: HTMLElement, params: URLSearchParams): () 
 
     waveBtn.classList.toggle('is-active', appStore.vizMode === 'wave');
     specBtn.classList.toggle('is-active', appStore.vizMode === 'spectrum');
+    radialBtn.classList.toggle('is-active', appStore.vizMode === 'radial');
 
     acousticPillsEl.innerHTML = ACOUSTIC_IDS.map((id) => {
       const meta = ACOUSTIC_PRESETS[id];

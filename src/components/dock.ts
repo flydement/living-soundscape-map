@@ -23,9 +23,17 @@ export function mountGlobalDock(container: HTMLElement): () => void {
         <input id="dock-mobile-warmth-slider" class="studio-slider" type="range" min="0" max="100" value="0" aria-label="手机端空间暖度滤镜" />
         <span id="dock-mobile-warmth-readout" class="mono-num">通透</span>
       </div>
+      <div class="dock-sheet-timers" role="group" aria-label="快捷助眠定时">
+        <span class="mono-tag">🌙 助眠定时</span>
+        <button class="filter-pill" data-dock-sleep="15" type="button">15m</button>
+        <button class="filter-pill" data-dock-sleep="30" type="button">30m</button>
+        <button class="filter-pill" data-dock-sleep="45" type="button">45m</button>
+        <button id="dock-sheet-stop-timer" class="filter-pill" type="button" hidden>停</button>
+      </div>
       <div class="dock-sheet-actions">
-        <button id="dock-mobile-drift-btn" class="filter-pill" type="button">🌿 动态呼吸</button>
-        <button id="dock-mobile-mixer-btn" class="filter-pill" type="button">🎚️ 去混音台</button>
+        <button id="dock-mobile-drift-btn" class="filter-pill" type="button">🌿 呼吸</button>
+        <button id="dock-mobile-sleep-theme-btn" class="filter-pill" type="button">🕯️ 护眼</button>
+        <button id="dock-mobile-mixer-btn" class="filter-pill" type="button">🎚️ 混音台</button>
       </div>
     </div>
     <div class="dock-inner">
@@ -73,6 +81,8 @@ export function mountGlobalDock(container: HTMLElement): () => void {
   const mobileWarmthSlider = container.querySelector<HTMLInputElement>('#dock-mobile-warmth-slider')!;
   const mobileWarmthReadout = container.querySelector<HTMLSpanElement>('#dock-mobile-warmth-readout')!;
   const mobileDriftBtn = container.querySelector<HTMLButtonElement>('#dock-mobile-drift-btn')!;
+  const mobileSleepThemeBtn = container.querySelector<HTMLButtonElement>('#dock-mobile-sleep-theme-btn')!;
+  const mobileStopTimerBtn = container.querySelector<HTMLButtonElement>('#dock-sheet-stop-timer')!;
   const mobileMixerBtn = container.querySelector<HTMLButtonElement>('#dock-mobile-mixer-btn')!;
   const timerPill = container.querySelector<HTMLButtonElement>('#dock-timer-pill')!;
   const timerText = container.querySelector<HTMLSpanElement>('#dock-timer-text')!;
@@ -94,6 +104,16 @@ export function mountGlobalDock(container: HTMLElement): () => void {
   mobileDriftBtn.addEventListener('click', () => {
     appStore.setOrganicDrift(!appStore.organicDrift);
   });
+  mobileSleepThemeBtn.addEventListener('click', () => {
+    appStore.applyTheme(appStore.theme === 'sleep' ? 'dark' : 'sleep');
+  });
+  mobileVolSheet.addEventListener('click', (e) => {
+    const sleepBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-dock-sleep]');
+    if (sleepBtn) {
+      appStore.startTimer(Number(sleepBtn.dataset.dockSleep), 'sleep');
+    }
+  });
+  mobileStopTimerBtn.addEventListener('click', () => appStore.cancelTimer(true));
   mobileMixerBtn.addEventListener('click', () => {
     mobileVolSheet.hidden = true;
     mobileVolBtn.classList.remove('is-active');
@@ -102,6 +122,11 @@ export function mountGlobalDock(container: HTMLElement): () => void {
   mobileVolBtn.addEventListener('click', () => {
     mobileVolSheet.hidden = !mobileVolSheet.hidden;
     mobileVolBtn.classList.toggle('is-active', !mobileVolSheet.hidden);
+  });
+  pillsEl.addEventListener('click', (e) => {
+    const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-dock-stop]');
+    if (!chip) return;
+    void appStore.toggleTrack(chip.dataset.dockStop!);
   });
   timerPill.addEventListener('click', () => navigateTo('focus'));
   mixerBtn.addEventListener('click', () => navigateTo('mixer'));
@@ -120,18 +145,24 @@ export function mountGlobalDock(container: HTMLElement): () => void {
       pillsEl.textContent = appStore.lastMix
         ? `点 ▶ 续听上次「${appStore.lastMix.label}」`
         : '点选地图地标、场景配方或按 Space 一键启声';
-    } else if (appStore.isMuted) {
-      titleEl.textContent = `已静音 · ${active.length} 轨待命`;
-      pillsEl.textContent = active.map((t) => t.shortName).join(' · ');
     } else {
-      const extras: string[] = [];
-      if (appStore.organicDrift) extras.push('🌿呼吸');
-      if (appStore.binauralMode !== 'off') extras.push(`🎧${appStore.binauralMode.toUpperCase()}`);
-      titleEl.textContent =
-        extras.length > 0
-          ? `混音 ${active.length} 轨 · ${extras.join(' ')}`
-          : `正在混音 · ${active.length} 轨运行`;
-      pillsEl.textContent = active.map((t) => t.shortName).join(' · ');
+      if (appStore.isMuted) {
+        titleEl.textContent = `已静音 · ${active.length} 轨待命`;
+      } else {
+        const extras: string[] = [];
+        if (appStore.organicDrift) extras.push('🌿呼吸');
+        if (appStore.binauralMode !== 'off') extras.push(`🎧${appStore.binauralMode.toUpperCase()}`);
+        titleEl.textContent =
+          extras.length > 0
+            ? `混音 ${active.length} 轨 · ${extras.join(' ')}`
+            : `正在混音 · ${active.length} 轨运行`;
+      }
+      pillsEl.innerHTML = active
+        .map(
+          (t) =>
+            `<button class="dock-track-chip" data-dock-stop="${t.id}" type="button" title="点击关闭「${t.shortName}」">${t.shortName} <span>×</span></button>`
+        )
+        .join('');
     }
 
     const volPct = Math.round(appStore.masterVolume * 100);
@@ -145,12 +176,16 @@ export function mountGlobalDock(container: HTMLElement): () => void {
     mobileWarmthReadout.textContent = wPct < 15 ? '通透' : `${wPct}%`;
 
     mobileDriftBtn.classList.toggle('is-active', appStore.organicDrift);
+    mobileSleepThemeBtn.classList.toggle('is-active', appStore.theme === 'sleep');
+    mobileStopTimerBtn.hidden = !appStore.timer.running;
     clearBtn.disabled = active.length === 0 && appStore.binauralMode === 'off';
 
     if (appStore.timer.running) {
       timerPill.hidden = false;
       timerText.textContent = appStore.timer.fading
         ? '淡出中…'
+        : appStore.timer.paused
+        ? `⏸ ${formatClock(appStore.timer.remainingSeconds)}`
         : formatClock(appStore.timer.remainingSeconds);
     } else {
       timerPill.hidden = true;

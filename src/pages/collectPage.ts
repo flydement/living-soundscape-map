@@ -3,8 +3,39 @@ import { navigateTo } from '../router';
 import { showToast } from '../components/toast';
 import { appStore } from '../store/state';
 
-const MAX_RECORD_SEC = 20;
-const MAX_UPLOAD_BYTES = 12 * 1024 * 1024; // 12 MB
+const MAX_RECORD_SEC = 45;
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20 MB
+
+const COLLECT_TEMPLATES = [
+  {
+    label: '🌧️ 窗外雨声',
+    title: '窗外夜雨声',
+    location: '卧室北窗 · 铝制窗台',
+    weather: '微雨傍晚',
+    memory: '细密雨滴打在窗檐与空调外机上，室内暖灯亮着，很适合安稳入眠。',
+  },
+  {
+    label: '☕ 街角咖啡',
+    title: '街角手冲咖啡馆',
+    location: '梧桐街拐角 · 靠窗木桌',
+    weather: '晴朗午后',
+    memory: '磨豆机、瓷杯轻碰与低声谈笑交织，带来恰到好处的专注背景音。',
+  },
+  {
+    label: '🐈 猫咪呼噜',
+    title: '午后猫咪呼噜声',
+    location: '客厅布艺沙发 · 阳光毯子',
+    weather: '寒夜室内',
+    memory: '缩成一团的小猫发出均匀低频呼噜声，瞬间卸下全天的疲惫。',
+  },
+  {
+    label: '🌳 公园树影',
+    title: '林荫道风吹树叶',
+    location: '城南公园 · 银杏长椅',
+    weather: '清晨薄雾',
+    memory: '微风穿过枝叶沙沙作响，夹杂几声远处清脆鸟鸣，空气格外清冽。',
+  },
+];
 
 export function renderCollectPage(root: HTMLElement, params: URLSearchParams): () => void {
   let pinX = Math.max(40, Math.min(920, Number(params.get('x')) || 480));
@@ -37,7 +68,7 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
       <!-- 左栏：声音采集工作台 -->
       <section class="surface-card collect-panel" aria-label="声音采集">
         <div class="segmented-switch" style="margin-bottom:16px;" role="tablist">
-          <button id="tab-mic" class="seg-btn is-active" type="button" role="tab" aria-selected="true">🎙️ 麦克风录制 (≤20s)</button>
+          <button id="tab-mic" class="seg-btn is-active" type="button" role="tab" aria-selected="true">🎙️ 麦克风录制 (≤45s)</button>
           <button id="tab-upload" class="seg-btn" type="button" role="tab" aria-selected="false">📁 上传本地音频</button>
         </div>
 
@@ -48,7 +79,7 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
               <span id="rec-dot" class="status-led"></span>
               <span id="rec-status">准备就绪 · 点击开始采集环境声</span>
             </span>
-            <span id="rec-clock" class="mono-num">00.0s / 20.0s</span>
+            <span id="rec-clock" class="mono-num">00.0s / 45.0s</span>
           </div>
 
           <div class="level-meter-track" aria-hidden="true">
@@ -70,7 +101,7 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
             <input id="audio-file-input" type="file" accept="audio/*" hidden />
             <div style="font-size:1.8rem; margin-bottom:6px;">🎵</div>
             <div style="font-weight:700;">点击选择或拖入一段生活录音</div>
-            <div class="page-desc" style="margin-top:4px;">支持 MP3 / WAV / OGG / M4A / WebM（单文件 ≤ 12 MB）</div>
+            <div class="page-desc" style="margin-top:4px;">支持 MP3 / WAV / OGG / M4A / WebM（单文件 ≤ 20 MB）</div>
             <div id="upload-file-label" class="mono-num" style="margin-top:10px; color:var(--accent);">尚未选择文件</div>
           </label>
           <div id="upload-error-banner" class="error-banner" hidden></div>
@@ -80,10 +111,13 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
         <div id="preview-box" class="preview-strip" hidden>
           <div class="bus-label-row" style="margin-bottom:8px;">
             <span class="mono-tag">声样波形预览 · 可循环入轨</span>
-            <span id="preview-duration" class="mono-num"></span>
+            <div class="preview-head-actions">
+              <button id="preview-loop-toggle" class="filter-pill is-active" type="button" title="开启或关闭循环试听">🔁 循环试听</button>
+              <span id="preview-duration" class="mono-num"></span>
+            </div>
           </div>
           <canvas id="collect-waveform-canvas" class="collect-waveform-canvas" height="60"></canvas>
-          <audio id="preview-audio" controls style="width:100%;"></audio>
+          <audio id="preview-audio" controls loop style="width:100%;"></audio>
         </div>
 
         <!-- 地图落点微调 -->
@@ -107,7 +141,12 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
 
       <!-- 右栏：声音故事元数据表单 -->
       <section class="surface-card collect-panel" aria-label="声景档案信息">
-        <h3 style="margin:0 0 14px; font-size:1.05rem; font-weight:800;">✍️ 写下这段声音的城市记忆</h3>
+        <h3 style="margin:0 0 10px; font-size:1.05rem; font-weight:800;">✍️ 写下这段声音的城市记忆</h3>
+        <div id="collect-quick-tags" class="collect-quick-tags" role="group" aria-label="一键填充常用场景档案">
+          ${COLLECT_TEMPLATES.map(
+            (tpl, idx) => `<button class="filter-pill" type="button" data-tpl-idx="${idx}">${tpl.label}</button>`
+          ).join('')}
+        </div>
         <form id="collect-meta-form" class="collect-form">
           <div class="form-field">
             <label for="f-title">声音标题 *</label>
@@ -172,6 +211,7 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
   const dropzone = root.querySelector<HTMLLabelElement>('#audio-dropzone')!;
   const previewBox = root.querySelector<HTMLDivElement>('#preview-box')!;
   const previewAudio = root.querySelector<HTMLAudioElement>('#preview-audio')!;
+  const previewLoopBtn = root.querySelector<HTMLButtonElement>('#preview-loop-toggle')!;
   const previewDuration = root.querySelector<HTMLSpanElement>('#preview-duration')!;
   const waveformCanvas = root.querySelector<HTMLCanvasElement>('#collect-waveform-canvas')!;
   const submitBtn = root.querySelector<HTMLButtonElement>('#btn-submit-collect')!;
@@ -368,9 +408,27 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
 
   btnRecReset.addEventListener('click', () => {
     setCapturedAudio(null);
-    recClock.textContent = '00.0s / 20.0s';
+    recClock.textContent = `00.0s / ${MAX_RECORD_SEC.toFixed(1)}s`;
     recStatus.textContent = '准备就绪 · 点击开始采集环境声';
     btnRecReset.hidden = true;
+  });
+
+  previewLoopBtn.addEventListener('click', () => {
+    previewAudio.loop = !previewAudio.loop;
+    previewLoopBtn.classList.toggle('is-active', previewAudio.loop);
+    previewLoopBtn.textContent = previewAudio.loop ? '🔁 循环试听' : '▶️ 单次试听';
+  });
+
+  root.querySelector('#collect-quick-tags')!.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tpl-idx]');
+    if (!btn) return;
+    const tpl = COLLECT_TEMPLATES[Number(btn.dataset.tplIdx)];
+    if (!tpl) return;
+    root.querySelector<HTMLInputElement>('#f-title')!.value = tpl.title;
+    root.querySelector<HTMLInputElement>('#f-location')!.value = tpl.location;
+    root.querySelector<HTMLSelectElement>('#f-weather')!.value = tpl.weather;
+    root.querySelector<HTMLTextAreaElement>('#f-memory')!.value = tpl.memory;
+    showToast(`已填充「${tpl.title}」场景档案模板`, 'success');
   });
 
   // 本地音频上传（含格式与大小错误状态校验）
@@ -384,7 +442,7 @@ export function renderCollectPage(root: HTMLElement, params: URLSearchParams): (
     }
     if (file.size > MAX_UPLOAD_BYTES) {
       uploadError.hidden = false;
-      uploadError.textContent = `音频文件超过 12 MB 上限（当前 ${(file.size / 1024 / 1024).toFixed(1)} MB），请裁剪为 30 秒以内短循环片段。`;
+      uploadError.textContent = `音频文件超过 20 MB 上限（当前 ${(file.size / 1024 / 1024).toFixed(1)} MB），请裁剪为短循环音频片段。`;
       return;
     }
     fileLabel.textContent = `已载入：${file.name} (${(file.size / 1024).toFixed(0)} KB)`;

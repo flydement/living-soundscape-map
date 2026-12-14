@@ -742,6 +742,12 @@ export class SoundscapeAudioEngine {
         return this._synthKeyboardCafe(dest);
       case 'snow-wind':
         return this._synthSnowWind(dest);
+      case 'brown-noise-cabin':
+        return this._synthBrownNoiseCabin(dest);
+      case 'rain-on-tent':
+        return this._synthRainOnTent(dest);
+      case 'bamboo-wind-chime':
+        return this._synthBambooWindChime(dest);
       default:
         return null;
     }
@@ -2347,6 +2353,187 @@ export class SoundscapeAudioEngine {
     nodes.push(sub, subLp, subGain);
 
     return () => this._disposeNodes(nodes);
+  }
+
+  /**
+   * 23. 万米高空机舱棕噪 — Deep warm cruise-altitude brown noise cabin hum + gentle air vent
+   */
+  private _synthBrownNoiseCabin(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+
+    const hull = this._loopNoise('brown', 0.72);
+    const hullLp = ctx.createBiquadFilter();
+    hullLp.type = 'lowpass';
+    hullLp.frequency.value = 190;
+    hullLp.Q.value = 0.85;
+    const hullGain = ctx.createGain();
+    hullGain.gain.value = 0.46;
+    hull.connect(hullLp);
+    hullLp.connect(hullGain);
+    hullGain.connect(dest);
+    hull.start();
+    nodes.push(hull, hullLp, hullGain);
+
+    const vent = this._loopNoise('pink', 0.94);
+    const ventBp = ctx.createBiquadFilter();
+    ventBp.type = 'bandpass';
+    ventBp.frequency.value = 460;
+    ventBp.Q.value = 0.7;
+    const ventGain = ctx.createGain();
+    ventGain.gain.value = 0.14;
+    vent.connect(ventBp);
+    ventBp.connect(ventGain);
+    ventGain.connect(dest);
+    vent.start();
+    nodes.push(vent, ventBp, ventGain);
+
+    const engineOsc = ctx.createOscillator();
+    engineOsc.type = 'sine';
+    engineOsc.frequency.value = 84;
+    const engineGain = ctx.createGain();
+    engineGain.gain.value = 0.032;
+    engineOsc.connect(engineGain);
+    engineGain.connect(dest);
+    engineOsc.start();
+    nodes.push(engineOsc, engineGain);
+
+    return () => this._disposeNodes(nodes);
+  }
+
+  /**
+   * 24. 山野帐篷听雨 — Warm muffled canvas rain pattering + gentle tent fabric breeze
+   */
+  private _synthRainOnTent(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let patTimer: number | null = null;
+
+    const rain = this._loopNoise('pink', 0.94);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 1450;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 210;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0.32;
+    rain.connect(hp);
+    hp.connect(lp);
+    lp.connect(rainGain);
+    rainGain.connect(dest);
+    rain.start();
+    nodes.push(rain, hp, lp, rainGain);
+
+    const schedulePat = () => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffers!.pink;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 340 + Math.random() * 480;
+      bp.Q.value = 2.8;
+      const env = ctx.createGain();
+      const peak = 0.08 + Math.random() * 0.1;
+      const dur = 0.025 + Math.random() * 0.03;
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(peak, now + 0.003);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.7);
+      src.connect(bp);
+      bp.connect(env);
+      if (pan) {
+        env.connect(pan);
+        pan.connect(dest);
+      } else {
+        env.connect(dest);
+      }
+      src.start(now, Math.random() * 3.8, dur + 0.02);
+      patTimer = window.setTimeout(schedulePat, 65 + Math.random() * 210);
+    };
+    schedulePat();
+
+    return () => {
+      alive = false;
+      if (patTimer) window.clearTimeout(patTimer);
+      this._disposeNodes(nodes);
+    };
+  }
+
+  /**
+   * 25. 山居竹风铃与竹叶风 — Soft bamboo grove rustle + hollow wooden bamboo chime knocks
+   */
+  private _synthBambooWindChime(dest: AudioNode): () => void {
+    const ctx = this.ctx!;
+    const nodes: AudioNode[] = [];
+    let alive = true;
+    let chimeTimer: number | null = null;
+
+    const leaves = this._loopNoise('pink', 1.02);
+    const leavesBp = ctx.createBiquadFilter();
+    leavesBp.type = 'bandpass';
+    leavesBp.frequency.value = 880;
+    leavesBp.Q.value = 0.8;
+    const leavesGain = ctx.createGain();
+    leavesGain.gain.value = 0.15;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.14;
+    const lfoDepth = ctx.createGain();
+    lfoDepth.gain.value = 0.06;
+    lfo.connect(lfoDepth);
+    lfoDepth.connect(leavesGain.gain);
+    leaves.connect(leavesBp);
+    leavesBp.connect(leavesGain);
+    leavesGain.connect(dest);
+    leaves.start();
+    lfo.start();
+    nodes.push(leaves, leavesBp, leavesGain, lfo, lfoDepth);
+
+    const bambooNotes = [246.94, 293.66, 329.63, 392.0, 440.0];
+    const triggerKnock = (offset = 0) => {
+      if (!alive || !this.ctx) return;
+      const now = ctx.currentTime + offset;
+      const f = bambooNotes[Math.floor(Math.random() * bambooNotes.length)];
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f * 1.04, now);
+      osc.frequency.exponentialRampToValueAtTime(f, now + 0.045);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = f * 2.2;
+      const env = ctx.createGain();
+      env.gain.setValueAtTime(0.0001, now);
+      env.gain.linearRampToValueAtTime(0.09, now + 0.006);
+      env.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      const pan = this._createPanner((Math.random() * 2 - 1) * 0.6);
+      osc.connect(lp);
+      lp.connect(env);
+      if (pan) {
+        env.connect(pan);
+        pan.connect(dest);
+      } else {
+        env.connect(dest);
+      }
+      osc.start(now);
+      osc.stop(now + 0.46);
+    };
+
+    const scheduleBamboo = () => {
+      if (!alive) return;
+      triggerKnock(0);
+      if (Math.random() < 0.6) triggerKnock(0.24 + Math.random() * 0.22);
+      if (Math.random() < 0.3) triggerKnock(0.58 + Math.random() * 0.25);
+      chimeTimer = window.setTimeout(scheduleBamboo, 2200 + Math.random() * 4200);
+    };
+    chimeTimer = window.setTimeout(scheduleBamboo, 800);
+
+    return () => {
+      alive = false;
+      if (chimeTimer) window.clearTimeout(chimeTimer);
+      this._disposeNodes(nodes);
+    };
   }
 
   private _disposeNodes(nodes: AudioNode[]): void {

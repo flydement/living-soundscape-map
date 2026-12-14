@@ -83,7 +83,7 @@ export function startOscilloscopeLoop(
         x += w / (timeDomain.length / step);
       }
       ctx.stroke();
-    } else {
+    } else if (appStore.vizMode === 'spectrum') {
       const bars = 44;
       const barW = (w - 24) / bars;
       const usableBins = Math.floor(frequency.length * 0.48);
@@ -95,6 +95,37 @@ export function startOscilloscopeLoop(
         const by = h - 10 - barH;
         ctx.fillStyle = val > 0.72 ? accentColor : waveColor;
         ctx.fillRect(bx + 1, by, Math.max(2, barW - 3), barH);
+      }
+    } else {
+      // 星环极坐标频谱（Radial Spectrum）
+      const cx = w / 2;
+      const cy = h / 2;
+      const baseR = Math.min(w, h) * 0.22;
+      const maxLen = Math.min(w, h) * 0.24;
+      const rays = 48;
+      const usableBins = Math.floor(frequency.length * 0.42);
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR, 0, Math.PI * 2);
+      ctx.strokeStyle = isSleep ? 'rgba(245, 176, 86, 0.35)' : 'rgba(45, 212, 191, 0.35)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      for (let i = 0; i < rays; i++) {
+        const angle = (i / rays) * Math.PI * 2 - Math.PI / 2;
+        const bin = Math.floor((i / rays) * usableBins);
+        const val = frequency[bin] / 255;
+        const len = Math.max(3, val * maxLen);
+        const x1 = cx + Math.cos(angle) * (baseR + 2);
+        const y1 = cy + Math.sin(angle) * (baseR + 2);
+        const x2 = cx + Math.cos(angle) * (baseR + 2 + len);
+        const y2 = cy + Math.sin(angle) * (baseR + 2 + len);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = val > 0.68 ? accentColor : waveColor;
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.stroke();
       }
     }
 

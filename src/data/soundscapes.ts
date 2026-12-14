@@ -61,6 +61,12 @@ export const TRACK_ICONS: Record<string, string> = {
     '<rect x="2.6" y="5.2" width="12.8" height="7.6" rx="1.8" stroke="currentColor" stroke-width="1.4"/><path d="M5 8h1.2M7.8 8H9M10.6 8h1.2M5.4 10.6h7.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>',
   'snow-wind':
     '<path d="M9 3v12M3.8 6l10.4 6M14.2 6L3.8 12" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>',
+  'brown-noise-cabin':
+    '<path d="M3 10.5l12-4.5-2.5 5.2L15 14l-4.5-1.2-3 2.7.5-3.6L3 10.5Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/>',
+  'rain-on-tent':
+    '<path d="M9 3.6L3.2 14.5h11.6L9 3.6ZM9 9.5v5" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>',
+  'bamboo-wind-chime':
+    '<path d="M5.5 4h7M6.8 4v9.5M9 4v11M11.2 4v8.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
   custom:
     '<circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.45"/><circle cx="9" cy="9" r="1.8" fill="currentColor"/><path d="M9 1.8v2M9 14.2v2M1.8 9h2M14.2 9h2" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>',
 };
@@ -396,6 +402,51 @@ export const BUILTIN_TRACKS: SoundscapeTrack[] = [
     defaultPan: -0.22,
     isCustom: false,
   },
+  {
+    id: 'brown-noise-cabin',
+    name: '万米高空机舱棕噪',
+    shortName: '机舱棕噪',
+    category: 'indoor',
+    location: '云端航线 · 巡航客舱',
+    timeOfDay: '01:55',
+    weather: '高空云海',
+    story: '舷窗外是漆黑云海，舱内恒定厚实的低频引擎共振与轻柔空调风声，像一层隔绝世界的安稳声学茧房。',
+    mapX: 604,
+    mapY: 74,
+    defaultVolume: 0.56,
+    defaultPan: 0,
+    isCustom: false,
+  },
+  {
+    id: 'rain-on-tent',
+    name: '山野帐篷雨打帆布',
+    shortName: '帐篷听雨',
+    category: 'nature',
+    location: '槐荫南坡 · 溪边露营地',
+    timeOfDay: '22:30',
+    weather: '山谷夜雨',
+    story: '雨点密密落在紧绷的防水帆布顶上，发出温闷而有弹性的轻拍声，拉上睡袋拉链就能安心沉睡。',
+    mapX: 296,
+    mapY: 368,
+    defaultVolume: 0.62,
+    defaultPan: -0.08,
+    isCustom: false,
+  },
+  {
+    id: 'bamboo-wind-chime',
+    name: '山居竹风铃与竹叶风',
+    shortName: '山居竹铃',
+    category: 'nature',
+    location: '北巷竹院 · 廊下茶台',
+    timeOfDay: '16:40',
+    weather: '清风竹影',
+    story: '空心竹筒随山风轻轻相撞，发出温润圆滑的木质敲击声，伴着满院竹叶沙沙作响，最宜放空小憩。',
+    mapX: 484,
+    mapY: 186,
+    defaultVolume: 0.54,
+    defaultPan: 0.14,
+    isCustom: false,
+  },
 ];
 
 export const BUILTIN_PRESETS: SceneRecipe[] = [
@@ -635,6 +686,54 @@ export const BUILTIN_PRESETS: SceneRecipe[] = [
       'vinyl-study': 0.3,
     },
     pans: { 'keyboard-cafe': 0.18, 'balcony-rain': -0.34, 'vinyl-study': 0 },
+  },
+  {
+    id: 'altitude-brown-sleep',
+    name: '万米机舱深睡舱',
+    tag: '助眠小憩',
+    desc: '机舱棕噪 · 柔雾粉噪 · 远雷深雨',
+    mix: {
+      'brown-noise-cabin': 0.62,
+      'deep-pink-sleep': 0.42,
+      'distant-thunder': 0.28,
+    },
+    pans: { 'brown-noise-cabin': 0, 'deep-pink-sleep': 0, 'distant-thunder': -0.25 },
+  },
+  {
+    id: 'tent-rain-camp',
+    name: '雨夜山野帐篷',
+    tag: '助眠小憩',
+    desc: '帐篷听雨 · 松林篝火 · 溪谷流水',
+    mix: {
+      'rain-on-tent': 0.64,
+      'campfire-woods': 0.44,
+      'mountain-stream': 0.32,
+    },
+    pans: { 'rain-on-tent': 0, 'campfire-woods': 0.24, 'mountain-stream': -0.3 },
+  },
+  {
+    id: 'bamboo-courtyard-zen',
+    name: '竹影风铃午茶',
+    tag: '自然放空',
+    desc: '山居竹铃 · 溪谷流水 · 檐下铜铃',
+    mix: {
+      'bamboo-wind-chime': 0.58,
+      'mountain-stream': 0.46,
+      'temple-chime': 0.28,
+    },
+    pans: { 'bamboo-wind-chime': 0.22, 'mountain-stream': -0.24, 'temple-chime': -0.1 },
+  },
+  {
+    id: 'flight-focus-cabin',
+    name: '高空航旅专注',
+    tag: '深度专注',
+    desc: '机舱棕噪 · 咖啡馆码字 · 旧馆钟摆',
+    mix: {
+      'brown-noise-cabin': 0.54,
+      'keyboard-cafe': 0.46,
+      'library-clock': 0.28,
+    },
+    pans: { 'brown-noise-cabin': 0, 'keyboard-cafe': 0.2, 'library-clock': -0.26 },
   },
 ];
 
