@@ -1,4 +1,5 @@
-import { BUILTIN_TRACKS, CATEGORY_META, mapPointToGeoString, TRACK_ICONS } from '../data/soundscapes';
+import { cityscape } from '../components/cityscape';
+import { CATEGORY_META, mapPointToGeoString, TRACK_ICONS } from '../data/soundscapes';
 import { downloadPostcardPng } from '../components/postcard';
 import { showToast } from '../components/toast';
 import { navigateTo } from '../router';
@@ -25,15 +26,14 @@ export function renderMapPage(root: HTMLElement): () => void {
   let searchQuery = '';
 
   root.innerHTML = `
-    <div class="page-head-row">
+    <div class="page-head-row map-heading">
       <div>
-        <h2 class="page-title">南岸旧城 · 角落声景地图</h2>
-        <p class="page-desc">点击任意地标即可启停对应声景并查看城市记忆；点击地图空白处可标注并收录你的专属角落声音。</p>
+        <h2 class="page-title">南岸旧城 · 声景地图</h2>
+        <p class="page-desc">点选地标，听听街角的声音。可同时开启多个地标，自由混音。</p>
       </div>
       <div class="page-head-actions">
-        <div id="map-cat-pills" class="pill-group" role="group" aria-label="按声景类别筛选"></div>
-        <button id="map-random-mix" class="btn btn-soft btn-sm" type="button">🎲 随机灵感</button>
-        <button id="map-go-collect" class="btn btn-primary btn-sm" type="button">🎙️ 收录新声景</button>
+        <button id="map-random-mix" class="btn btn-soft btn-sm" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3q2 0 4-3m4-7q2-2 4-2h3m-4-4 4 4-4 4"/></svg> 随机混音</button>
+        <button id="map-go-collect" class="btn btn-primary btn-sm" type="button">＋ 收录新声景</button>
       </div>
     </div>
 
@@ -41,38 +41,40 @@ export function renderMapPage(root: HTMLElement): () => void {
       <!-- 左侧：互动矢量社区地图 -->
       <div class="surface-card map-card">
         <div class="map-card-bar">
-          <span class="mono-tag">ARCHIVE MAP · ${BUILTIN_TRACKS.length} 内置地标</span>
-          <div class="map-bar-tools">
-            <button id="map-active-only" class="filter-pill" type="button">仅看运行中</button>
-            <input id="map-search" class="inline-search-input map-search-input" type="search" placeholder="🔍 搜地标 / 天气 / 地点..." aria-label="搜索地图声景地标" />
-            <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
-          </div>
+          <div id="map-cat-pills" class="pill-group" role="group" aria-label="按声景类别筛选"></div>
+          <input id="map-search" class="inline-search-input map-search-input" type="search" placeholder="搜索地标、天气、地点" aria-label="搜索地图声景地标" />
         </div>
-
+        <div class="map-bar-tools">
+          <button id="map-active-only" class="filter-pill" type="button" aria-pressed="false">仅看已开启</button>
+          <span id="map-count" aria-live="polite"></span>
+          <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
+          <button id="map-zoom" class="filter-pill" type="button" aria-controls="city-map-svg">查看全图</button>
+        </div>
         <div class="map-svg-stage">
-          <svg id="city-map-svg" class="city-map-svg" viewBox="0 0 960 560" role="img" aria-label="南岸旧城生活声景矢量地图">
+          <svg id="city-map-svg" class="city-map-svg" viewBox="0 0 960 560" role="group" aria-label="南岸旧城生活声景矢量地图">
             <defs>
-              <pattern id="pat-park" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
-                <line x1="0" y1="0" x2="0" y2="10" stroke="var(--map-park-stroke)" stroke-width="1" opacity="0.28" />
-              </pattern>
               <pattern id="pat-water" width="18" height="12" patternUnits="userSpaceOnUse">
                 <path d="M0 6 Q4.5 3.5 9 6 T18 6" fill="none" stroke="var(--map-water-stroke)" stroke-width="0.9" opacity="0.35" />
+              </pattern>
+              <pattern id="lots" width="112" height="86" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)">
+                <g fill="var(--map-block)" stroke="var(--map-block-stroke)" stroke-width=".6">
+                  <path d="M4 4h62v14H19v19H4zM74 4h32v32H74zM4 46h28v34H4zM40 46h66v34H91V60H40z"/>
+                </g>
+              </pattern>
+              <pattern id="grove" width="41" height="38" patternUnits="userSpaceOnUse">
+                <g fill="var(--map-park-stroke)" opacity=".32">
+                  <circle cx="11" cy="9" r="7"/><circle cx="30" cy="28" r="9"/>
+                </g>
               </pattern>
             </defs>
 
             <!-- 基底画布 -->
             <rect x="0" y="0" width="960" height="560" fill="var(--map-terrain)" />
 
-            <!-- 外框标尺刻度 -->
-            <g stroke="var(--map-grid)" stroke-width="1" fill="none">
-              <rect x="14" y="14" width="932" height="532" rx="8" />
-              <line x1="240" y1="14" x2="240" y2="24" />
-              <line x1="480" y1="14" x2="480" y2="24" />
-              <line x1="720" y1="14" x2="720" y2="24" />
-              <line x1="240" y1="536" x2="240" y2="546" />
-              <line x1="480" y1="536" x2="480" y2="546" />
-              <line x1="720" y1="536" x2="720" y2="546" />
-            </g>
+            <rect width="960" height="560" fill="url(#lots)" opacity=".65"/>
+            <defs><path id="hills" d="M0 0H400Q314 94 145 84T0 177ZM687 0H960V79Q823 31 687 0M0 291Q64 346 211 371T521 409L482 488H0Z"/></defs>
+            <use href="#hills" fill="var(--map-park)"/>
+            <use href="#hills" fill="url(#grove)" opacity=".36"/>
 
             <!-- 清溪江水域 -->
             <g>
@@ -84,7 +86,7 @@ export function renderMapPage(root: HTMLElement): () => void {
             <!-- 槐荫小园绿地 -->
             <g>
               <path d="M 374 220 C 425 202, 515 200, 558 232 C 590 258, 584 328, 540 350 C 488 378, 408 368, 372 330 C 344 300, 346 234, 374 220 Z" fill="var(--map-park)" stroke="var(--map-park-stroke)" stroke-width="1.3" stroke-opacity="0.4" />
-              <path d="M 374 220 C 425 202, 515 200, 558 232 C 590 258, 584 328, 540 350 C 488 378, 408 368, 372 330 C 344 300, 346 234, 374 220 Z" fill="url(#pat-park)" />
+              <path d="M 374 220 C 425 202, 515 200, 558 232 C 590 258, 584 328, 540 350 C 488 378, 408 368, 372 330 C 344 300, 346 234, 374 220 Z" fill="url(#grove)" />
               <path d="M 55 344 C 120 342, 195 368, 232 396 C 172 392, 102 376, 48 372 Z" fill="var(--map-park)" opacity="0.85" />
             </g>
 
@@ -114,20 +116,26 @@ export function renderMapPage(root: HTMLElement): () => void {
               <path d="M 304 24 L 304 426" stroke="var(--map-road)" stroke-width="11" stroke-linecap="round" />
               <path d="M 594 24 L 594 468" stroke="var(--map-road)" stroke-width="11" stroke-linecap="round" />
               <path d="M 24 324 L 936 324" stroke="var(--map-road)" stroke-width="7" stroke-linecap="round" opacity="0.85" />
+              <path d="M0 160L304 96 594 96 960 164M0 334L304 324M734 125L732 462M46 0L137 404M304 395L594 346 960 456M854 0L931 495" stroke="var(--map-road)" stroke-width="7"/>
+              <path d="M 20 112 Q 250 76 470 74 T 940 106" stroke="var(--map-road)" stroke-width="9"/>
               <!-- 地铁高架线 -->
               <path d="M 20 112 Q 250 76 470 74 T 940 106" stroke="var(--accent)" stroke-width="2.4" stroke-dasharray="9 6" opacity="0.72" />
             </g>
 
             <!-- 区域地名水墨标注 -->
             <g fill="var(--map-label)" font-size="12" font-weight="600" letter-spacing="1.5">
-              <text x="90" y="128">梧桐老巷</text>
-              <text x="104" y="258">早市路口</text>
-              <text x="412" y="232">槐荫小园</text>
-              <text x="616" y="150">南岸旧书馆</text>
-              <text x="760" y="134">青砖旧院</text>
-              <text x="708" y="320">十字街角</text>
-              <text x="150" y="514" fill="var(--map-water-stroke)">清溪江 · QINGXI RIVER</text>
-              <text x="394" y="58" fill="var(--accent)" font-size="11">一号线高架弯道</text>
+              <text x="174" y="121">梧桐老巷</text>
+              <text x="632" y="144">南岸旧书馆</text>
+              <text x="774" y="408">十字街角</text>
+              <text x="82" y="490" fill="var(--map-water-stroke)">清溪江 · QINGXI RIVER</text>
+              <text x="396" y="36" fill="var(--accent)">一号线高架弯道</text>
+            </g>
+            <g transform="translate(46 51)" fill="var(--map-label)">
+              <text y="-18" text-anchor="middle" font-size="14" font-weight="700">N</text>
+              <path d="M0 -12L9 15 0 9 -9 15Z"/><path fill="white" d="M0 -5V8L6 12Z"/>
+            </g>
+            <g transform="translate(374 502)" fill="var(--map-road)" stroke="var(--map-water-stroke)" stroke-width="1.5">
+              <path d="M-18 0H20L13 7H-11ZM-10 0V-8H8V0M-4-8V-14H0V-8M-28 5H-19M-40 1H-25"/>
             </g>
 
             <!-- 动态地标图层 -->
@@ -160,16 +168,12 @@ export function renderMapPage(root: HTMLElement): () => void {
   });
   activeOnlyBtn.addEventListener('click', () => {
     activeOnly = !activeOnly;
-    activeOnlyBtn.classList.toggle('is-active', activeOnly);
-    renderPins();
-    renderQuickStrip();
-    renderInspector();
+
+    sync();
   });
   mapSearchInput.addEventListener('input', () => {
     searchQuery = mapSearchInput.value.trim().toLowerCase();
-    renderPins();
-    renderQuickStrip();
-    renderInspector();
+    sync();
   });
 
   const getVisibleTracks = (): SoundscapeTrack[] => {
@@ -188,6 +192,18 @@ export function renderMapPage(root: HTMLElement): () => void {
     return list;
   };
 
+  const stage = root.querySelector<HTMLElement>('.map-svg-stage')!;
+  const zoom = root.querySelector<HTMLButtonElement>('#map-zoom')!;
+  const countEl = root.querySelector<HTMLElement>('#map-count')!;
+  const revealTrack = (track: SoundscapeTrack) => {
+    stage.scrollLeft = track.mapX / 960 * svg.clientWidth - stage.clientWidth / 2;
+  };
+  zoom.addEventListener('click', () => {
+    const overview = stage.classList.toggle('overview');
+    zoom.textContent = overview ? '放大地图' : '查看全图';
+    if (!overview && selected) revealTrack(selected);
+  });
+
   const renderCategoryPills = () => {
     const cats: Array<'all' | TrackCategory> = ['all', 'nature', 'city', 'indoor', 'custom'];
     catPillsEl.innerHTML = cats
@@ -198,42 +214,38 @@ export function renderMapPage(root: HTMLElement): () => void {
             : appStore.getAllTracks().filter((t) => t.category === c).length;
         return `
           <button
-            class="filter-pill ${categoryFilter === c ? 'is-active' : ''}"
+            class="filter-pill"
             data-map-cat="${c}"
             type="button"
-          >${CATEGORY_META[c].label} (${count})</button>
+          ><span style="--dot:${CATEGORY_META[c].color}"></span>${CATEGORY_META[c].label.replace('全部声景', '全部')} ${count}</button>
         `;
       })
       .join('');
   };
 
-  const renderPins = () => {
-    const tracks = getVisibleTracks();
+  const renderPins = (tracks: SoundscapeTrack[]) => {
     pinsLayer.innerHTML = tracks
       .map((t) => {
         const st = appStore.getTrackState(t.id);
-        const isSelected = appStore.selectedMapTrackId === t.id;
+        const isSelected = selected?.id === t.id;
         const iconPath = TRACK_ICONS[t.id] || TRACK_ICONS.custom;
         return `
           <g
             class="map-pin-group ${st.active ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${t.isCustom ? 'is-custom' : ''}"
             transform="translate(${t.mapX}, ${t.mapY})"
+            style="--pin:${CATEGORY_META[t.category].color}"
             data-pin-id="${esc(t.id)}"
             role="button"
             tabindex="0"
             aria-label="${esc(t.name)} · ${st.active ? '播放中' : '未开启'}"
           >
-            ${
-              st.active
-                ? '<circle class="pin-ripple" r="18" /><circle class="pin-ripple pin-ripple-2" r="18" />'
-                : ''
-            }
+            <circle class="pin-ripple" r="18" /><circle class="pin-ripple pin-ripple-2" r="18" />
             <circle class="pin-hit-area" r="28" fill="transparent" />
-            <circle class="pin-body" r="17" />
-            <g transform="translate(-9, -9)" class="pin-svg-icon">${iconPath}</g>
-            <g transform="translate(0, 29)">
-              <rect class="pin-label-bg" x="-42" y="-10" width="84" height="20" rx="10" />
-              <text class="pin-label-txt" text-anchor="middle" y="4">${esc(t.shortName)}</text>
+            <circle class="pin-body" r="20" />
+            <g transform="translate(-11, -11) scale(1.22)" class="pin-svg-icon">${iconPath}</g>
+            <g transform="translate(0, 33)">
+              <rect class="pin-label-bg" x="-43" y="-11" width="86" height="22" rx="7" />
+              <text class="pin-label-txt" text-anchor="middle" y="5">${esc(t.shortName)}</text>
             </g>
           </g>
         `;
@@ -243,27 +255,27 @@ export function renderMapPage(root: HTMLElement): () => void {
 
   let renderedInspectorTrackId: string | null = null;
 
-  const renderInspector = () => {
-    const tracks = getVisibleTracks();
-    let selected = appStore.selectedMapTrackId
-      ? appStore.getTrackById(appStore.selectedMapTrackId)
-      : undefined;
-
-    if (!selected) {
-      selected = appStore.getActiveTracks()[0] || tracks[0];
-    }
-
+  let selected: SoundscapeTrack | undefined;
+  const renderInspector = (selected: SoundscapeTrack | undefined) => {
     if (!selected) {
       renderedInspectorTrackId = null;
+      const noRecordings = categoryFilter === 'custom' && !appStore.getAllTracks().some(t => t.isCustom);
+      const noneActive = activeOnly && !appStore.getActiveTracks().length;
+      const message = noRecordings ? '还没有自己的录音' : noneActive ? '当前没有开启的声景' : '没有匹配的地标';
+      quickStripEl.innerHTML = `<span>${message}</span><button class="btn btn-soft btn-sm" id="reset-map">清除筛选</button>`;
+      quickStripEl.querySelector('#reset-map')!.addEventListener('click', () => {
+        categoryFilter = 'all';
+        searchQuery = mapSearchInput.value = '';
+        activeOnly = false;
+        sync();
+        mapSearchInput.focus();
+      });
       inspectorEl.innerHTML = `
         <div class="empty-block">
-          <div class="empty-icon">🎙️</div>
-          <h3>还没有自定义的角落收录</h3>
-          <p>点击地图任意空白处，或前往收录台录制一段属于你的生活环境声。</p>
-          <button id="empty-collect-btn" class="btn btn-primary btn-sm" type="button">前往收录新声景</button>
-        </div>
-      `;
-      inspectorEl.querySelector('#empty-collect-btn')?.addEventListener('click', () => navigateTo('collect'));
+          <h3>${message}</h3>
+          <p>${noRecordings ? '录下身边的声音，在地图上留下第一个坐标。' : '清除筛选后，从全部地标中选择想听的声音。'}</p>
+          <a class="btn btn-primary btn-sm" href="#/collect">收录新声景</a>
+        </div>`;
       return;
     }
 
@@ -292,13 +304,14 @@ export function renderMapPage(root: HTMLElement): () => void {
     renderedInspectorTrackId = selected.id;
 
     inspectorEl.innerHTML = `
+      ${cityscape(selected)}
       <div class="inspector-top">
         <span class="badge-pill">${catMeta.label}</span>
         <span class="mono-num">${esc(selected.timeOfDay)} · ${esc(selected.weather)}</span>
       </div>
 
       <h3 class="inspector-title">${esc(selected.name)}</h3>
-      <div class="inspector-loc">📍 ${esc(selected.location)}</div>
+      <div class="inspector-loc">${esc(selected.location)}</div>
 
       <blockquote class="inspector-story">“${esc(selected.story)}”</blockquote>
 
@@ -328,9 +341,6 @@ export function renderMapPage(root: HTMLElement): () => void {
         }
       </div>
 
-      <div class="inspector-foot-hint">
-        💡 提示：多个地标可同时点亮叠加混音，或在地图空白处点击直接钉入你的新录音。
-      </div>
     `;
 
     const currentTrack = selected;
@@ -352,7 +362,7 @@ export function renderMapPage(root: HTMLElement): () => void {
           : [{ name: currentTrack.name, volumePct: Math.round(st.volume * 100) }];
       downloadPostcardPng({
         title: currentTrack.name,
-        subtitle: `📍 ${currentTrack.location} · ${currentTrack.timeOfDay} ${currentTrack.weather}`,
+        subtitle: `${currentTrack.location} · ${currentTrack.timeOfDay} ${currentTrack.weather}`,
         coords: mapPointToGeoString(currentTrack.mapX, currentTrack.mapY),
         quote: currentTrack.story,
         badge: CATEGORY_META[currentTrack.category].label,
@@ -381,9 +391,7 @@ export function renderMapPage(root: HTMLElement): () => void {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-map-cat]');
     if (!btn) return;
     categoryFilter = btn.dataset.mapCat as 'all' | TrackCategory;
-    renderCategoryPills();
-    renderPins();
-    renderInspector();
+    sync();
   });
 
   svg.addEventListener('mousemove', (e) => {
@@ -412,12 +420,11 @@ export function renderMapPage(root: HTMLElement): () => void {
     navigateTo('collect', { x, y });
   });
 
-  const renderQuickStrip = () => {
-    const tracks = getVisibleTracks();
+  const renderQuickStrip = (tracks: SoundscapeTrack[]) => {
     quickStripEl.innerHTML = tracks
       .map((t) => {
         const st = appStore.getTrackState(t.id);
-        const isSelected = appStore.selectedMapTrackId === t.id;
+        const isSelected = selected?.id === t.id;
         return `
           <button
             class="map-quick-chip ${st.active ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}"
@@ -437,14 +444,62 @@ export function renderMapPage(root: HTMLElement): () => void {
     if (!btn) return;
     const id = btn.dataset.quickTrack!;
     appStore.selectedMapTrackId = id;
+    const track = appStore.getTrackById(id);
+    if (track) revealTrack(track);
     void appStore.toggleTrack(id);
   });
 
+  svg.addEventListener('keydown', (e) => {
+    const pin = (e.target as Element).closest<SVGGElement>('[data-pin-id]');
+    if (!pin || (e.key !== 'Enter' && e.code !== 'Space')) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    appStore.selectedMapTrackId = pin.dataset.pinId!;
+    void appStore.toggleTrack(pin.dataset.pinId!);
+  });
+
+  let previous: SoundscapeTrack[] = [];
+  let previousTotal = -1;
   const sync = () => {
-    renderCategoryPills();
-    renderPins();
-    renderQuickStrip();
-    renderInspector();
+    const tracks = getVisibleTracks();
+    const total = appStore.getAllTracks().length;
+    if (total !== previousTotal) {
+      renderCategoryPills();
+      previousTotal = total;
+    }
+    for (const btn of catPillsEl.querySelectorAll<HTMLButtonElement>('button')) {
+      const current = btn.dataset.mapCat === categoryFilter;
+      btn.classList.toggle('is-active', current);
+      btn.setAttribute('aria-pressed', String(current));
+    }
+    activeOnlyBtn.classList.toggle('is-active', activeOnly);
+    activeOnlyBtn.setAttribute('aria-pressed', String(activeOnly));
+    const changed = previous.length !== tracks.length || tracks.some((t, i) => previous[i] !== t);
+    selected = tracks.find(t => t.id === appStore.selectedMapTrackId)
+      ?? tracks.find(t => appStore.getTrackState(t.id).active) ?? tracks[0];
+    if (changed) {
+      previous = tracks;
+      renderPins(tracks);
+      renderQuickStrip(tracks);
+      quickStripEl.scrollLeft = 0;
+      if (selected) revealTrack(selected);
+    }
+    countEl.textContent = `${tracks.length} / ${total} 个地标`;
+    if (selected) {
+      tracks.forEach((track, i) => {
+        const active = appStore.getTrackState(track.id).active;
+        const pin = pinsLayer.children[i];
+        const chip = quickStripEl.children[i];
+        for (const el of [pin, chip]) {
+          el.classList.toggle('is-active', active);
+          el.classList.toggle('is-selected', track === selected);
+          el.setAttribute('aria-pressed', String(active));
+        }
+        pin.setAttribute('aria-label', track.name);
+        chip.firstElementChild!.classList.toggle('is-live', active);
+      });
+    }
+    renderInspector(selected);
   };
 
   sync();
