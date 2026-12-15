@@ -29,7 +29,7 @@ export function renderMapPage(root: HTMLElement): () => void {
     <div class="page-head-row map-heading">
       <div>
         <h2 class="page-title">南岸旧城 · 声景地图</h2>
-        <p class="page-desc">点选地标，听听街角的声音。可同时开启多个地标，自由混音。</p>
+        <p class="page-desc">点选地标，听听街角的声音。可叠加混音，点击地图空白处收录新声音。</p>
       </div>
       <div class="page-head-actions">
         <button id="map-random-mix" class="btn btn-soft btn-sm" type="button"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3q2 0 4-3m4-7q2-2 4-2h3m-4-4 4 4-4 4"/></svg> 随机混音</button>
@@ -47,6 +47,7 @@ export function renderMapPage(root: HTMLElement): () => void {
         <div class="map-bar-tools">
           <button id="map-active-only" class="filter-pill" type="button" aria-pressed="false">仅看已开启</button>
           <span id="map-count" aria-live="polite"></span>
+          <span class="map-instruction">左右滑动地图</span>
           <span id="map-coords-readout" class="mono-num">31°14′12″N · 121°28′40″E</span>
           <button id="map-zoom" class="filter-pill" type="button" aria-controls="city-map-svg">查看全图</button>
         </div>
@@ -126,7 +127,7 @@ export function renderMapPage(root: HTMLElement): () => void {
             <g fill="var(--map-label)" font-size="12" font-weight="600" letter-spacing="1.5">
               <text x="174" y="121">梧桐老巷</text>
               <text x="632" y="144">南岸旧书馆</text>
-              <text x="774" y="408">十字街角</text>
+              <text x="804" y="416">十字街角</text>
               <text x="82" y="490" fill="var(--map-water-stroke)">清溪江 · QINGXI RIVER</text>
               <text x="396" y="36" fill="var(--accent)">一号线高架弯道</text>
             </g>
@@ -168,8 +169,7 @@ export function renderMapPage(root: HTMLElement): () => void {
   });
   activeOnlyBtn.addEventListener('click', () => {
     activeOnly = !activeOnly;
-
-    sync();
+    sync(true);
   });
   mapSearchInput.addEventListener('input', () => {
     searchQuery = mapSearchInput.value.trim().toLowerCase();
@@ -217,7 +217,7 @@ export function renderMapPage(root: HTMLElement): () => void {
             class="filter-pill"
             data-map-cat="${c}"
             type="button"
-          ><span style="--dot:${CATEGORY_META[c].color}"></span>${CATEGORY_META[c].label.replace('全部声景', '全部')} ${count}</button>
+          >${c === 'all' ? '全部' : `<span style="--dot:${CATEGORY_META[c].color}"></span>${CATEGORY_META[c].label}`} ${count}</button>
         `;
       })
       .join('');
@@ -226,18 +226,16 @@ export function renderMapPage(root: HTMLElement): () => void {
   const renderPins = (tracks: SoundscapeTrack[]) => {
     pinsLayer.innerHTML = tracks
       .map((t) => {
-        const st = appStore.getTrackState(t.id);
-        const isSelected = selected?.id === t.id;
         const iconPath = TRACK_ICONS[t.id] || TRACK_ICONS.custom;
         return `
           <g
-            class="map-pin-group ${st.active ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''} ${t.isCustom ? 'is-custom' : ''}"
+            class="map-pin-group"
             transform="translate(${t.mapX}, ${t.mapY})"
             style="--pin:${CATEGORY_META[t.category].color}"
             data-pin-id="${esc(t.id)}"
             role="button"
             tabindex="0"
-            aria-label="${esc(t.name)} · ${st.active ? '播放中' : '未开启'}"
+            aria-label="${esc(t.name)}"
           >
             <circle class="pin-ripple" r="18" /><circle class="pin-ripple pin-ripple-2" r="18" />
             <circle class="pin-hit-area" r="28" fill="transparent" />
@@ -255,6 +253,7 @@ export function renderMapPage(root: HTMLElement): () => void {
 
   let renderedInspectorTrackId: string | null = null;
 
+  let emptyMessage = '';
   let selected: SoundscapeTrack | undefined;
   const renderInspector = (selected: SoundscapeTrack | undefined) => {
     if (!selected) {
@@ -262,6 +261,8 @@ export function renderMapPage(root: HTMLElement): () => void {
       const noRecordings = categoryFilter === 'custom' && !appStore.getAllTracks().some(t => t.isCustom);
       const noneActive = activeOnly && !appStore.getActiveTracks().length;
       const message = noRecordings ? '还没有自己的录音' : noneActive ? '当前没有开启的声景' : '没有匹配的地标';
+      if (message === emptyMessage) return;
+      emptyMessage = message;
       quickStripEl.innerHTML = `<span>${message}</span><button class="btn btn-soft btn-sm" id="reset-map">清除筛选</button>`;
       quickStripEl.querySelector('#reset-map')!.addEventListener('click', () => {
         categoryFilter = 'all';
@@ -279,6 +280,7 @@ export function renderMapPage(root: HTMLElement): () => void {
       return;
     }
 
+    emptyMessage = '';
     const st = appStore.getTrackState(selected.id);
     const volPct = Math.round(st.volume * 100);
     const panVal = Math.round(st.pan * 100);
@@ -346,6 +348,7 @@ export function renderMapPage(root: HTMLElement): () => void {
     const currentTrack = selected;
     const trackId = selected.id;
     inspectorEl.querySelector<HTMLButtonElement>('#insp-toggle-btn')!.addEventListener('click', () => {
+      appStore.selectedMapTrackId = trackId;
       void appStore.toggleTrack(trackId);
     });
     inspectorEl.querySelector<HTMLButtonElement>('#insp-mixer-btn')!.addEventListener('click', () => {
@@ -391,7 +394,7 @@ export function renderMapPage(root: HTMLElement): () => void {
     const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-map-cat]');
     if (!btn) return;
     categoryFilter = btn.dataset.mapCat as 'all' | TrackCategory;
-    sync();
+    sync(true);
   });
 
   svg.addEventListener('mousemove', (e) => {
@@ -423,15 +426,13 @@ export function renderMapPage(root: HTMLElement): () => void {
   const renderQuickStrip = (tracks: SoundscapeTrack[]) => {
     quickStripEl.innerHTML = tracks
       .map((t) => {
-        const st = appStore.getTrackState(t.id);
-        const isSelected = selected?.id === t.id;
         return `
           <button
-            class="map-quick-chip ${st.active ? 'is-active' : ''} ${isSelected ? 'is-selected' : ''}"
+            class="map-quick-chip"
             data-quick-track="${esc(t.id)}"
             type="button"
           >
-            <span class="status-led ${st.active ? 'is-live' : ''}"></span>
+            <span class="status-led"></span>
             <span>${esc(t.shortName)}</span>
           </button>
         `;
@@ -444,8 +445,7 @@ export function renderMapPage(root: HTMLElement): () => void {
     if (!btn) return;
     const id = btn.dataset.quickTrack!;
     appStore.selectedMapTrackId = id;
-    const track = appStore.getTrackById(id);
-    if (track) revealTrack(track);
+    if (selected?.id === id) revealTrack(selected);
     void appStore.toggleTrack(id);
   });
 
@@ -460,13 +460,27 @@ export function renderMapPage(root: HTMLElement): () => void {
 
   let previous: SoundscapeTrack[] = [];
   let previousTotal = -1;
-  const sync = () => {
+  let previousActive: boolean[] = [];
+  const sync = (filterChanged = false) => {
     const tracks = getVisibleTracks();
     const total = appStore.getAllTracks().length;
     if (total !== previousTotal) {
+      filterChanged = true;
       renderCategoryPills();
       previousTotal = total;
     }
+    const changed = previous.length !== tracks.length || tracks.some((t, i) => previous[i] !== t);
+    const activeFlags = tracks.map(t => appStore.getTrackState(t.id).active);
+    const lastSelected = selected;
+    selected = tracks.find(t => t.id === appStore.selectedMapTrackId)
+      ?? tracks.find((_, i) => activeFlags[i]) ?? tracks[0];
+    // 音量、声像和计时器更新时保留地标焦点与波纹动画。
+    const samePlayback = activeFlags.every((v, i) => v === previousActive[i]);
+    if (!filterChanged && selected && !changed && lastSelected === selected && samePlayback) {
+      renderInspector(selected);
+      return;
+    }
+    previousActive = activeFlags;
     for (const btn of catPillsEl.querySelectorAll<HTMLButtonElement>('button')) {
       const current = btn.dataset.mapCat === categoryFilter;
       btn.classList.toggle('is-active', current);
@@ -474,20 +488,17 @@ export function renderMapPage(root: HTMLElement): () => void {
     }
     activeOnlyBtn.classList.toggle('is-active', activeOnly);
     activeOnlyBtn.setAttribute('aria-pressed', String(activeOnly));
-    const changed = previous.length !== tracks.length || tracks.some((t, i) => previous[i] !== t);
-    selected = tracks.find(t => t.id === appStore.selectedMapTrackId)
-      ?? tracks.find(t => appStore.getTrackState(t.id).active) ?? tracks[0];
     if (changed) {
       previous = tracks;
       renderPins(tracks);
       renderQuickStrip(tracks);
       quickStripEl.scrollLeft = 0;
-      if (selected) revealTrack(selected);
     }
+    if (selected && (changed || lastSelected !== selected)) revealTrack(selected);
     countEl.textContent = `${tracks.length} / ${total} 个地标`;
     if (selected) {
       tracks.forEach((track, i) => {
-        const active = appStore.getTrackState(track.id).active;
+        const active = activeFlags[i];
         const pin = pinsLayer.children[i];
         const chip = quickStripEl.children[i];
         for (const el of [pin, chip]) {
@@ -495,7 +506,6 @@ export function renderMapPage(root: HTMLElement): () => void {
           el.classList.toggle('is-selected', track === selected);
           el.setAttribute('aria-pressed', String(active));
         }
-        pin.setAttribute('aria-label', track.name);
         chip.firstElementChild!.classList.toggle('is-live', active);
       });
     }

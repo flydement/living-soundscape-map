@@ -157,6 +157,8 @@ button {
   white-space: nowrap;
 }
 
+.route-tab-icon { display: inline-flex; }
+
 .route-tab:hover {
   color: var(--accent);
 }
@@ -166,6 +168,8 @@ button {
   color: var(--accent);
   box-shadow: var(--shadow-sm);
 }
+
+.nav-count-badge[hidden] { display: none; }
 
 .nav-count-badge {
   display: inline-flex;
@@ -517,39 +521,85 @@ button {
 /* ==========================================================================
    路由 1：声景地图 (#/map)
    ========================================================================== */
+.map-heading { align-items: center; }
 .map-page-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.85fr);
+  grid-template-columns: minmax(0, 2fr) minmax(335px, 1fr);
   gap: 20px;
   align-items: start;
 }
 
-.map-card {
-  overflow: hidden;
-}
-
-.map-card-bar {
-  padding: 12px 18px;
-  border-bottom: 1px solid var(--border-light);
+.map-card { overflow: hidden; }
+.map-card-bar, .map-bar-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
+  gap: 8px;
+  padding: 14px 16px 0;
 }
-
+.map-card-bar { flex-wrap: wrap; }
+.map-card-bar .map-search-input {
+  flex: 1;
+  min-width: 155px;
+  max-width: none;
+  height: 34px;
+}
+#map-cat-pills {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+#map-cat-pills button { white-space: nowrap; padding-inline: 10px; }
+#map-cat-pills button:not(:first-child) span {
+  display: inline-block;
+  background: var(--dot);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+#map-cat-pills button.is-active span { box-shadow: 0 0 0 1px currentColor; }
+.map-bar-tools {
+  padding-block: 10px;
+  font-size: .78rem;
+  color: var(--text-muted);
+}
+.map-bar-tools .filter-pill { padding: 4px 10px; }
+#map-coords-readout { margin-left: auto; font-size: .73rem; }
+#map-zoom, .map-instruction { display: none; }
+@media (min-width: 370px) and (max-width: 760px) {
+  .map-card:has(.map-svg-stage:not(.overview)) .map-instruction { display: block; margin-left: auto; }
+}
 .map-svg-stage {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
+  overflow-x: auto;
+  border-block: 1px solid var(--border-light);
+  scrollbar-width: thin;
 }
-
 .city-map-svg {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 455px;
   cursor: crosshair;
+  --map-block-stroke: color-mix(in srgb, var(--map-label) 12%, transparent);
+}
+[data-theme="light"] .city-map-svg, :root:not([data-theme]) .city-map-svg {
+  --map-terrain: #f5f3e9;
+  --map-block: #e6e3d6;
+  --map-park: #cbe7c2;
+  --map-water: #aadfdf;
+}
+@media (max-width: 760px) {
+  #map-zoom { display: block; margin-left: auto; }
+  #map-coords-readout { display: none; }
+  .map-card-bar, .map-bar-tools { padding-inline: 10px; }
+  .map-svg-stage:not(.overview) .city-map-svg { min-width: 760px; }
+  .city-map-svg { cursor: auto; }
+  .map-heading .page-desc { display: none; }
+  .map-bar-tools { gap: 5px; font-size: .72rem; }
+  .map-heading .page-title { margin: 0; }
+  .map-heading .page-head-actions { width: auto; }
+  #map-cat-pills { width: 100%; }
+  #map-cat-pills button { flex: 1; }
+  .map-card-bar .map-search-input { width: 100%; font-size: 16px; }
 }
 
 .map-pin-group {
@@ -559,13 +609,21 @@ button {
 
 .pin-body {
   fill: var(--bg-surface);
-  stroke: var(--text-muted);
-  stroke-width: 2;
+  stroke: var(--pin);
+  stroke-width: 2.5;
   transition: fill 0.2s ease, stroke 0.2s ease, transform 0.2s ease;
 }
 
+.map-pin-group:focus-visible .pin-body,
+.map-pin-group.is-selected .pin-body {
+  outline: 3px solid var(--pin);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
+.map-pin-group:focus-visible .pin-body { outline-color: var(--text-primary); }
 .pin-svg-icon {
-  color: var(--text-primary);
+  fill: none;
+  color: var(--pin);
 }
 
 .map-pin-group:hover .pin-body,
@@ -588,9 +646,10 @@ button {
   color: #062825;
 }
 
-.map-pin-group.is-custom .pin-body {
-  stroke: var(--live);
-}
+.map-pin-group:not(.is-active) .pin-ripple { display: none; }
+.pin-ripple { pointer-events: none; }
+[data-theme="dark"] .map-pin-group:not(.is-active) .pin-svg-icon,
+[data-theme="sleep"] .map-pin-group:not(.is-active) .pin-svg-icon { color: var(--text-primary); }
 
 .pin-ripple {
   fill: none;
@@ -627,7 +686,7 @@ button {
 }
 
 .pin-label-txt {
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
   fill: var(--text-primary);
 }
@@ -641,8 +700,17 @@ button {
 }
 
 /* 右侧声景故事检查器 */
+[data-theme="sleep"] .cityscape { filter: sepia(.85) brightness(.78); }
+.cityscape {
+  display: block;
+  width: calc(100% + 2 * var(--inset));
+  margin: calc(-1 * var(--inset)) calc(-1 * var(--inset)) 4px;
+}
 .inspector-card {
-  padding: 22px;
+  --inset: 18px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: var(--inset);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -703,17 +771,16 @@ button {
 }
 
 .inspector-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
-.inspector-foot-hint {
-  font-size: 0.78rem;
-  color: var(--text-muted);
-  padding-top: 10px;
-  border-top: 1px solid var(--border-light);
+#insp-toggle-btn {
+  grid-column: 1 / -1;
 }
+.inspector-actions .btn { padding-inline: 6px; font-size: .86rem; }
+
 
 /* ==========================================================================
    路由 2：多轨混音台 (#/mixer)
@@ -1504,6 +1571,12 @@ button {
 /* ==========================================================================
    响应式适配
    ========================================================================== */
+@media (min-width: 761px) and (max-width: 940px) {
+  .route-tab { padding-inline: 7px; gap: 4px; }
+  .header-inner { padding-inline: 12px; gap: 8px; }
+  .brand-sub { display: none; }
+}
+
 @media (max-width: 1024px) {
   .map-page-grid,
   .collect-grid {
@@ -1620,7 +1693,7 @@ button {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .inspector-card,
+  .inspector-card { --inset: 14px; }
   .monitor-deck,
   .collect-panel {
     padding: 16px 14px;
@@ -1763,6 +1836,9 @@ body.is-immersive-focus .route-outlet {
 
 /* 地图下方快捷地标选择条（方便手机端精准点选 18 组声景） */
 .map-quick-strip {
+  align-items: center;
+  font-size: .84rem;
+  color: var(--text-secondary);
   padding: 12px 14px;
   border-top: 1px solid var(--border-light);
   display: flex;
@@ -2058,12 +2134,7 @@ textarea:focus-visible,
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.map-bar-tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+
 
 .tod-banner {
   padding: 16px 20px;

@@ -126,7 +126,9 @@ async function bootstrap(): Promise<void> {
     const tag = (document.activeElement?.tagName || '').toUpperCase();
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+    if (e.defaultPrevented) return;
     if (e.code === 'Space') {
+      if (tag === 'BUTTON' || e.repeat) return;
       e.preventDefault();
       void appStore.toggleMuteOrStartDefault();
       return;
